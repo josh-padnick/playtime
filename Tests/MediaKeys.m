@@ -30,18 +30,30 @@ static void checkPress(int listener, int code, NSString *expected) {
     close(fd);
 }
 
-static void checkMenu(Playtime *app, NSMenu *menu, BOOL active) {
-    [app populateMenu:menu active:active];
+// Exercise the real menu action without ever attaching to the desktop.
+@interface MenuTestApp : Playtime
+@end
+@implementation MenuTestApp
+- (void)installTap:(NSTimer *)timer { (void)timer; }
+@end
+
+static void checkMenu(Playtime *app, NSMenu *menu, PlaytimeState state) {
+    [app populateMenu:menu state:state];
     NSInteger index = 0;
+    NSMenuItem *power = [menu itemAtIndex:index++];
+    assert(power.action == @selector(togglePlaytime:) && power.target == app);
+    assert([power.title isEqualToString:@"Turn Playtime Off"]);
+    assert([power.subtitle containsString:state == Permissive ? @"Permissive Mode" : @"Limited Permissions Mode"]);
+    assert([menu itemAtIndex:index++].separatorItem);
     assert([[menu itemAtIndex:index++].title isEqualToString:@"Preferred Player"]);
     for (Mode choice = Automatic; choice <= Browser; choice++) {
         NSMenuItem *item = [menu itemAtIndex:index++];
         assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
         assert((item.state == NSControlStateValueOn) == (choice == mode));
-        assert((item.subtitle.length > 0) == (!active && choice == mode && mode != Browser));
-        if (item.subtitle.length) assert([item.subtitle containsString:@"Permissive Mode is off"]);
+        assert((item.subtitle.length > 0) == (state == LimitedPermissions && choice == mode && mode != Browser));
+        if (item.subtitle.length) assert([item.subtitle containsString:@"Saved for Permissive Mode"]);
         if (choice == Automatic) {
-            assert([item.title isEqualToString:@"Use Priority Order"]);
+            assert([item.title isEqualToString:@"Use Default Priorities"]);
             assert([menu itemAtIndex:index++].separatorItem);
         }
     }
@@ -68,16 +80,30 @@ int main(void) {
         // A preference can be saved even when macOS still controls the keys.
         assert(!listening());
         mode = Cliamp;
-        Playtime *app = [Playtime new];
+        Playtime *app = [MenuTestApp new];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
         assert(chmod(address.sun_path, 0600) == 0);
         [app menuNeedsUpdate:menu];
         assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOn);
         for (mode = Automatic; mode <= Browser; mode++) {
-            checkMenu(app, menu, NO);
-            checkMenu(app, menu, YES);
+            checkMenu(app, menu, LimitedPermissions);
+            checkMenu(app, menu, Permissive);
         }
         mode = Cliamp;
+        [app menuNeedsUpdate:menu];
+        [app togglePlaytime:[menu itemAtIndex:0]];
+        assert(currentState() == PlaytimeOff && !listening());
+        assert([NSUserDefaults.standardUserDefaults boolForKey:@"switchedOff"]);
+        [app menuNeedsUpdate:menu];
+        assert([[menu itemAtIndex:0].title isEqualToString:@"Turn Playtime On"]);
+        assert([menu indexOfItemWithTarget:app andAction:@selector(choose:)] == -1);
+        assert([menu indexOfItemWithTarget:app andAction:@selector(settings:)] >= 0);
+        assert(!handled(NX_KEYTYPE_PLAY, NX_KEYDOWN << 8));
+        assert(accept(listener, NULL, NULL) < 0 && errno == EAGAIN);
+        [app togglePlaytime:[menu itemAtIndex:0]];
+        assert(![NSUserDefaults.standardUserDefaults boolForKey:@"switchedOff"]);
+        assert(currentState() == LimitedPermissions && mode == Cliamp);
+        checkMenu(app, menu, LimitedPermissions);
         assert(chmod(address.sun_path, 0666) == 0);
         [app menuNeedsUpdate:menu];
         assert([menu itemWithTitle:@"cliamp (not running)"].state == NSControlStateValueOn);

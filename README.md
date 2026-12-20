@@ -6,13 +6,15 @@ Ever hit Play on your Mac to resume a song and get a video from a browser tab yo
 
 Playtime is a little macOS menu bar app that lets you choose which player gets **Play/Pause**, **Previous**, and **Next**. It leaves volume, mute, and regular keyboard input alone.
 
-## Choose a player
+## Turn Playtime on or off
 
-Click the stopwatch and select **Use Priority Order**, **cliamp**, **Spotify**, or **macOS Now Playing**. The checkmark shows your saved preference. Choosing a player never requests permission. While **Permissive Mode** is off, macOS decides which app receives the keys.
+Click the stopwatch in the menu bar and choose **Turn Playtime Off** or **Turn Playtime On**. When off, Playtime stops intercepting keys and checking the browser. The stopwatch shows a pause symbol. Your player choice, browser settings, and macOS permissions stay as they were. Playtime remembers the on/off setting across restarts.
 
-## Stop browser tabs from taking over
+When Playtime is on, **Settings…** marks the active mode. The checkmark beside a player in the menu shows the preference saved for Permissive Mode. Choosing a player never requests permission.
 
-We recommend starting with **Settings… → Default Browser**. Playtime checks the default HTTPS browser, which may differ from the app currently playing audio. Changing the browser setting requires no extra permissions.
+## Limited Permissions Mode
+
+We recommend starting here because this mode needs no extra access. macOS chooses which app gets the keys. To keep browser tabs from taking over, disable media key handling in the browser. Playtime shows your default HTTPS browser under **Settings… → Limited Permissions Mode**. Other browsers have their own settings.
 
 A green check means browser media key handling is disabled. A red X means it’s enabled. Click **How to Fix** for instructions. A gray globe means Playtime can’t confirm the setting. Click **Details** to check manually.
 
@@ -21,13 +23,13 @@ A green check means browser media key handling is disabled. A red X means it’s
 
 Disabling browser handling removes all its tabs from media key control. macOS still chooses among the other apps.
 
-## Permissive Mode (optional)
+## Permissive Mode
 
 Permissive Mode sends playback keys directly to your preferred player when it’s available, regardless of other apps’ media key settings. Skip this if adjusting the browser solves the problem. The required permission can let Playtime control other apps and read, change, or delete all your data.
 
-To review the permission, go to **Settings → Permissive Mode → Review…**.
+To switch, open **Settings → Permissive Mode → Review Access…** and grant the permission in System Settings. To return to Limited Permissions Mode, choose **Manage Access…** and revoke it.
 
-With access enabled, **Use Priority Order** tries these in order on each press.
+Select **Use Default Priorities** from the stopwatch menu or the **Preferred player** list in Settings. Playtime tries the first available player on each press. The order is fixed and shown below the list.
 
 1. [cliamp](https://github.com/bjarneo/cliamp) gets the key when its local control socket is available.
 2. Spotify gets the key if the desktop app is open.

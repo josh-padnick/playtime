@@ -4,6 +4,7 @@
 #include <assert.h>
 
 @interface Settings (Testing)
+@property(nonatomic, readonly) NSView *limitedLabel, *permissiveLabel, *browserBox, *offBox;
 @property(nonatomic, readonly) NSImageView *browserIcon;
 @property(nonatomic, readonly) NSTextField *browserSummary;
 - (void)displayBrowser:(BrowserStatus *)browser;
@@ -18,6 +19,7 @@
 @implementation TestDelegate
 - (void)choose:(NSMenuItem *)item { self.selection = item.tag; }
 - (void)refreshSettings {}
+- (void)togglePlaytime:(id)sender { (void)sender; assert(false); }
 - (void)enableRouting:(id)sender { (void)sender; assert(false); }
 @end
 
@@ -31,20 +33,33 @@ static id findControl(NSView *view, Class type, SEL action) {
     return nil;
 }
 
+static BOOL showsText(NSView *view, NSString *text) {
+    if (view.hidden) return NO;
+    if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] isEqual:text]) return YES;
+    for (NSView *child in view.subviews) if (showsText(child, text)) return YES;
+    return NO;
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         TestDelegate *delegate = [TestDelegate new];
         Settings *settings = [[Settings alloc] initWithDelegate:delegate
-            players:@[@"Use Priority Order", @"cliamp", @"Spotify", @"macOS Now Playing"]];
+            players:@[@"Use Default Priorities", @"cliamp", @"Spotify", @"macOS Now Playing"]];
         NSView *content = settings.window.contentView;
-        [settings updateRouting:NO selection:1 detail:@"Only used when Permissive Mode is on."
+        [settings updateRouting:LimitedPermissions selection:1 detail:@"Saved for Permissive Mode."
                  spotifyError:nil];
         [content layoutSubtreeIfNeeded];
         CGFloat height = content.frame.size.height;
+        assert(showsText(content, @"Limited Permissions Mode"));
+        assert(showsText(content, @"Permissive Mode"));
+        assert(showsText(content, @"Default priorities"));
+        assert(showsText(content, @"cliamp → Spotify → macOS Now Playing"));
+        assert(!settings.limitedLabel.hidden && settings.permissiveLabel.hidden);
+        assert(!settings.browserBox.hidden && settings.offBox.hidden);
         NSButton *enable = findControl(content, NSButton.class, @selector(enableRouting:));
-        assert(enable.target == delegate && [enable.title isEqualToString:@"Review…"]);
+        assert(enable.target == delegate && [enable.title isEqualToString:@"Review Access…"]);
         NSPopUpButton *player = findControl(content, NSPopUpButton.class, NULL);
         assert(player.enabled && player.indexOfSelectedItem == 1);
         NSSwitch *login = findControl(content, NSSwitch.class, NULL);
@@ -80,18 +95,30 @@ int main(void) {
         assert([details sendAction:details.action to:details.target]);
 
         assert([details.title isEqualToString:@"Details"]);
-        [settings updateRouting:YES selection:0 detail:@"cliamp → Spotify → macOS Now Playing"
+        [settings updateRouting:Permissive selection:0 detail:@"cliamp → Spotify → macOS Now Playing"
                  spotifyError:@"Allow Spotify in Automation…"];
         [content layoutSubtreeIfNeeded];
-        assert(content.frame.size.height > height);
-        assert([enable.title isEqualToString:@"Manage…"]);
+        CGFloat spotifyHeight = content.frame.size.height;
+        assert(settings.limitedLabel.hidden && !settings.permissiveLabel.hidden);
+        assert(settings.browserBox.hidden && settings.offBox.hidden);
+        assert([enable.title isEqualToString:@"Manage Access…"]);
         assert(player.enabled && player.indexOfSelectedItem == 0);
         [player selectItemAtIndex:3];
         assert([player sendAction:player.action to:player.target]);
         assert(delegate.selection == 3);
-        [settings updateRouting:YES selection:3 detail:@"Use the system’s Now Playing app."
+        [settings updateRouting:Permissive selection:3 detail:@"Use the system’s Now Playing app."
                  spotifyError:nil];
         [content layoutSubtreeIfNeeded];
+        assert(content.frame.size.height < spotifyHeight);
+        [settings updateRouting:PlaytimeOff selection:3 detail:@"" spotifyError:nil];
+        assert(settings.limitedLabel.hidden && settings.permissiveLabel.hidden);
+        assert(!settings.offBox.hidden && settings.browserBox.hidden);
+        assert(showsText(content, @"Playtime is off") && !showsText(content, @"Active"));
+        assert(findControl(content, NSButton.class, @selector(togglePlaytime:)));
+        assert(!findControl(content, NSButton.class, @selector(enableRouting:)));
+        [settings updateRouting:LimitedPermissions selection:1 detail:@"Saved for Permissive Mode." spotifyError:nil];
+        [content layoutSubtreeIfNeeded];
+        assert(!settings.limitedLabel.hidden && settings.permissiveLabel.hidden);
         assert(content.frame.size.height == height);
 
         NSWindow *window = settings.window;

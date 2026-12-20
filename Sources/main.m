@@ -10,9 +10,24 @@
 #include <unistd.h>
 
 static CFMachPortRef tap;
+static BOOL switchedOff;
+static bool claimed[NX_KEYTYPE_REWIND + 1];
 
 static bool listening(void) {
     return tap && CFMachPortIsValid(tap) && CGEventTapIsEnabled(tap);
+}
+
+static PlaytimeState currentState(void) {
+    return switchedOff ? PlaytimeOff : listening() ? Permissive : LimitedPermissions;
+}
+
+static void removeTap(void) {
+    if (tap) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        tap = NULL;
+    }
+    memset(claimed, 0, sizeof(claimed));
 }
 
 static struct sockaddr_un address = { .sun_family = AF_UNIX };
@@ -53,7 +68,7 @@ static NSString *spotifyError;
 static dispatch_queue_t spotifyQueue;
 
 static NSArray<NSString *> *playerNames(void) {
-    return @[@"Use Priority Order", @"cliamp", @"Spotify", @"macOS Now Playing"];
+    return @[@"Use Default Priorities", @"cliamp", @"Spotify", @"macOS Now Playing"];
 }
 
 static NSRunningApplication *spotifyApp(void) {
@@ -119,7 +134,6 @@ static bool route(NSString *operation, AEEventID command) {
 }
 
 static bool handleKey(NSInteger data) {
-    static bool claimed[NX_KEYTYPE_REWIND + 1];
     unsigned key = (data >> 16) & 0xffff;
     NSString *operation;
     AEEventID command;
@@ -142,8 +156,9 @@ static bool handleKey(NSInteger data) {
 static CGEventRef filter(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *context) {
     (void)proxy;
     (void)context;
+    if (switchedOff) return event;
     if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
-        CGEventTapEnable(tap, true);
+        if (tap) CGEventTapEnable(tap, true);
     } else if (type == NX_SYSDEFINED) {
         @autoreleasepool {
             NSEvent *key = [NSEvent eventWithCGEvent:event];
@@ -159,7 +174,7 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
 @end
 
 // Draw in points, so AppKit can render a crisp template at either display scale.
-static NSImage *menuIcon(void) {
+static NSImage *menuIcon(BOOL off) {
     NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO
         drawingHandler:^BOOL(NSRect rect) {
             (void)rect;
@@ -175,6 +190,11 @@ static NSImage *menuIcon(void) {
             button.lineWidth = 1.6;
             button.lineCapStyle = NSLineCapStyleRound;
             [button stroke];
+            if (off) {
+                NSRectFill(NSMakeRect(6.5, 5, 1.8, 5.5));
+                NSRectFill(NSMakeRect(9.7, 5, 1.8, 5.5));
+                return YES;
+            }
             NSBezierPath *play = [NSBezierPath bezierPath];
             [play moveToPoint:NSMakePoint(7.5, 10.6)];
             [play lineToPoint:NSMakePoint(12, 7.75)];
@@ -187,7 +207,7 @@ static NSImage *menuIcon(void) {
             return YES;
         }];
     image.template = YES;
-    image.accessibilityDescription = @"Playtime";
+    image.accessibilityDescription = off ? @"Playtime off" : @"Playtime on";
     return image;
 }
 
@@ -199,21 +219,36 @@ static NSImage *menuIcon(void) {
 @implementation Playtime
 
 - (void)updateToolTip {
-    BOOL pending = !listening() && mode != Browser;
-    self.item.button.toolTip = pending ? @"Playtime · Permissive Mode is off. macOS chooses the player."
-        : [@"Playtime · " stringByAppendingString:playerNames()[mode]];
+    switch (currentState()) {
+        case PlaytimeOff: self.item.button.toolTip = @"Playtime is off"; break;
+        case LimitedPermissions:
+            self.item.button.toolTip = @"Playtime · Limited Permissions Mode · macOS chooses the player";
+            break;
+        case Permissive:
+            self.item.button.toolTip = [@"Playtime · Permissive Mode · " stringByAppendingString:playerNames()[mode]];
+            break;
+    }
+}
+
+- (void)togglePlaytime:(id)sender {
+    (void)sender;
+    switchedOff = !switchedOff;
+    [NSUserDefaults.standardUserDefaults setBool:switchedOff forKey:@"switchedOff"];
+    if (switchedOff) removeTap();
+    else [self installTap:nil];
+    self.item.button.image = menuIcon(switchedOff);
+    [self updateToolTip];
+    if (self.preferences.window.visible) {
+        [self refreshSettings];
+        [self.preferences refreshBrowser];
+    }
 }
 
 - (void)installTap:(NSTimer *)timer {
-    // An Accessibility trust result is advisory. Only an enabled event tap
-    // means the media keys can actually be intercepted.
-    if (listening()) return;
+    // Only an enabled event tap can actually intercept the keys.
+    if (switchedOff || listening()) return;
     if (!timer || tap) [self updateToolTip];
-    if (tap) {
-        CFMachPortInvalidate(tap);
-        CFRelease(tap);
-        tap = NULL;
-    }
+    removeTap();
     // Never prompt for access during background retries.
     if (!AXIsProcessTrusted() && !CGPreflightPostEventAccess()) return;
     tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
@@ -236,7 +271,9 @@ static NSImage *menuIcon(void) {
     if (mode < Automatic || mode > Browser) mode = Automatic;
 
     self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    self.item.button.image = menuIcon();
+    switchedOff = [NSUserDefaults.standardUserDefaults boolForKey:@"switchedOff"];
+    self.item.button.image = menuIcon(switchedOff);
+    [self updateToolTip];
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
     menu.delegate = self;
     self.item.menu = menu;
@@ -247,6 +284,7 @@ static NSImage *menuIcon(void) {
 }
 
 - (void)refresh:(NSTimer *)timer {
+    if (switchedOff) return;
     [self installTap:timer];
     if (self.preferences.window.visible) {
         [self refreshSettings];
@@ -263,14 +301,15 @@ static NSImage *menuIcon(void) {
 
 - (void)enableRouting:(id)sender {
     (void)sender;
+    if (switchedOff) return;
     if (!listening()) {
         NSAlert *warning = [NSAlert new];
-        warning.messageText = @"Turn on Permissive Mode?";
+        warning.messageText = @"Switch to Permissive Mode?";
         warning.informativeText =
             @"Playtime can send media keys directly to your preferred player when it’s available, even if other apps try to take over.\n\n"
              "The required macOS permission can let Playtime control other apps and read, change, or delete all your data.\n\n"
-             "We recommend adjusting your browser’s media key setting first. It needs no extra permissions.";
-        [warning addButtonWithTitle:@"Keep Off"];
+             "We recommend Limited Permissions Mode. Turn off media keys in your browser to keep tabs from taking over without granting this access.";
+        [warning addButtonWithTitle:@"Stay in Limited Permissions Mode"];
         [warning addButtonWithTitle:@"Open System Settings"];
         [NSApp activate];
         if ([warning runModal] != NSAlertSecondButtonReturn) return;
@@ -284,20 +323,20 @@ static NSImage *menuIcon(void) {
 }
 
 - (void)refreshSettings {
-    BOOL active = listening();
-    BOOL spotify = spotifyApp().finishedLaunching;
+    PlaytimeState state = currentState();
+    BOOL spotify = state == Permissive && spotifyApp().finishedLaunching;
     NSString *detail;
     if (mode == Browser) {
         detail = @"Use the active app or browser tab.";
-    } else if (!active) {
-        detail = @"Only used when Permissive Mode is on.";
+    } else if (state != Permissive) {
+        detail = @"Saved for Permissive Mode.";
     } else if (mode == Automatic) {
-        detail = @"cliamp → Spotify → macOS Now Playing";
+        detail = @"Use the first available player below.";
     } else {
         BOOL available = mode == Cliamp ? privateSocket() : spotify;
         detail = available ? @"Receives Play/Pause, Previous, and Next." : @"Not running. Using macOS Now Playing.";
     }
-    [self.preferences updateRouting:active selection:mode detail:detail
+    [self.preferences updateRouting:state selection:mode detail:detail
                        spotifyError:spotify ? spotifyError : nil];
 }
 
@@ -314,12 +353,10 @@ static NSImage *menuIcon(void) {
     });
 }
 
-- (void)populateMenu:(NSMenu *)menu active:(BOOL)active {
-    [menu removeAllItems];
+- (void)addPlayersToMenu:(NSMenu *)menu active:(BOOL)active {
     NSArray *titles = playerNames();
     NSArray *symbols = @[@"arrow.triangle.branch", @"terminal", @"music.note", @"play.circle"];
     BOOL cliamp = privateSocket(), spotify = spotifyApp().finishedLaunching;
-    BOOL warning = active && spotify && spotifyError != nil;
     [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"Preferred Player"]];
     for (Mode choice = Automatic; choice <= Browser; choice++) {
         BOOL closed = (choice == Cliamp && !cliamp) || (choice == Spotify && !spotify);
@@ -329,13 +366,28 @@ static NSImage *menuIcon(void) {
         row.tag = choice;
         row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
         row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
-        if (!active && choice == mode && choice != Browser) row.subtitle = @"macOS chooses · Permissive Mode is off";
+        if (!active && choice == mode && choice != Browser) row.subtitle = @"Saved for Permissive Mode";
         if (choice == Automatic) row.toolTip = @"Try cliamp, then Spotify, then macOS Now Playing.";
         if (closed) row.toolTip = @"Use macOS Now Playing until this player opens.";
         if (choice == Browser) row.toolTip = @"Let macOS choose the active app or browser tab.";
         if (choice == Automatic) [menu addItem:NSMenuItem.separatorItem];
     }
     [menu addItem:NSMenuItem.separatorItem];
+}
+
+- (void)populateMenu:(NSMenu *)menu state:(PlaytimeState)state {
+    [menu removeAllItems];
+    BOOL off = state == PlaytimeOff;
+    NSMenuItem *power = [menu addItemWithTitle:off ? @"Turn Playtime On" : @"Turn Playtime Off"
+                                       action:@selector(togglePlaytime:) keyEquivalent:@""];
+    power.target = self;
+    power.image = [NSImage imageWithSystemSymbolName:@"power" accessibilityDescription:nil];
+    power.subtitle = off ? @"Off · macOS handles media keys" :
+        state == Permissive ? @"On · Permissive Mode" : @"On · Limited Permissions Mode";
+    [menu addItem:NSMenuItem.separatorItem];
+    if (!off) [self addPlayersToMenu:menu active:state == Permissive];
+
+    BOOL warning = state == Permissive && spotifyError && spotifyApp().finishedLaunching;
     NSMenuItem *settings = [menu addItemWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
     settings.target = self;
     settings.image = [NSImage imageWithSystemSymbolName:warning ? @"exclamationmark.triangle" : @"gearshape"
@@ -346,7 +398,7 @@ static NSImage *menuIcon(void) {
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
-    [self populateMenu:menu active:listening()];
+    [self populateMenu:menu state:currentState()];
 }
 @end
 
