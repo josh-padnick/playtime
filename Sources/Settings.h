@@ -4,11 +4,12 @@
 - (void)refreshSettings;
 - (void)choose:(NSMenuItem *)item;
 - (void)enableRouting:(id)sender;
-- (void)reviewBrave:(id)sender;
 @end
 
 @interface Settings : NSWindowController <NSWindowDelegate>
 - (instancetype)initWithDelegate:(id<SettingsDelegate>)delegate players:(NSArray<NSString *> *)players;
+- (void)bringToFront;
+- (void)refreshBrowser;
 - (void)updateRouting:(BOOL)active selection:(NSInteger)selection detail:(NSString *)detail
-       braveAvailable:(BOOL)brave spotifyError:(NSString *)error;
+                 spotifyError:(NSString *)error;
 @end

@@ -1,8 +1,8 @@
 APP := build/Playtime.app
 FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -mmacosx-version-min=14.4 -fstack-protector-strong
-FRAMEWORKS := -framework Cocoa -framework ApplicationServices -framework Security -framework ServiceManagement -framework CoreAudio
+FRAMEWORKS := -framework Cocoa -framework ApplicationServices -framework Security -framework ServiceManagement
 SIGN_IDENTITY ?= -
-SUPPORT := Sources/BraveSetup.m Sources/Settings.m
+SUPPORT := Sources/BrowserStatus.m Sources/Settings.m
 
 .PHONY: all test check
 all: $(APP)/Contents/_CodeSignature/CodeResources
@@ -22,11 +22,13 @@ $(APP)/Contents/_CodeSignature/CodeResources: Sources/main.m $(SUPPORT) $(SUPPOR
 	/usr/bin/codesign --verify --strict $(APP)
 
 test: all
+	$(CC) $(FLAGS) $(FRAMEWORKS) Tests/BrowserStatus.m Sources/BrowserStatus.m -o build/test-browser
+	build/test-browser
 	$(CC) $(FLAGS) $(FRAMEWORKS) Tests/MediaKeys.m $(SUPPORT) -o build/test
 	@set -eu; work=$$(mktemp -d); trap 'rm -rf "$$work"' EXIT; \
 	  testBin="$$PWD/build/test"; cd "$$work"; "$$testBin"
 
 check: test
-	$(CC) $(FLAGS) $(FRAMEWORKS) Tests/Settings.m Sources/Settings.m -o build/test-settings
+	$(CC) $(FLAGS) $(FRAMEWORKS) Tests/Settings.m $(SUPPORT) -o build/test-settings
 	build/test-settings --managed-login
 	$(CC) $(FLAGS) --analyze -Xanalyzer -analyzer-output=text Sources/main.m $(SUPPORT) Artwork/DrawIcon.m

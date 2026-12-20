@@ -6,29 +6,30 @@ Ever hit Play on your Mac to resume a song and get a video from a browser tab yo
 
 Playtime is a little macOS menu bar app that lets you choose which player gets **Play/Pause**, **Previous**, and **Next**. It leaves volume, mute, and regular keyboard input alone.
 
-## Check Brave first
+## Choose a player
 
-If Brave is installed and priority routing is off, Playtime offers a check once at setup. To repeat it, click the stopwatch, open **Settings…** (⌘,), and click **Check…** beside **Brave Browser**. No system-wide permission is needed.
+Click the stopwatch and select **Automatic**, **cliamp**, **Spotify**, or **macOS Now Playing**. The checkmark shows your saved preference. Choosing a player never requests permission. Until you grant system-wide control, macOS still decides which app receives the keys.
 
-1. Play a video in Brave with your music player open. Click **Test Play/Pause**, then press the physical Play/Pause key once within 10 seconds.
-2. If Brave responds and you want to keep the keys for music, click **Copy Address & Open Brave**. Paste `brave://flags/#hardware-media-key-handling` in the address bar and press Return.
-3. Set **Hardware Media Key Handling** to **Disabled** and relaunch Brave. Repeat the test. Choose **Default** and relaunch to undo.
+## Stop browser tabs from taking over
 
-The test checks whether Brave starts or stops audio output. It can't read the flag or tell what caused a change. Several tabs playing at once can mask a change. If the flag is unavailable in your version, skip this step.
+Open **Settings… → Default Browser → Details**. Playtime detects the default HTTPS browser, which may differ from the app currently playing audio. Changing the browser setting requires no extra permissions.
 
-Disabling the flag affects every Brave tab, including when you want the browser to handle the keys. macOS still chooses among the other players. Leave the flag at **Default** if you want Brave as a fallback with priority routing.
+- For supported Chromium browsers such as Brave, Chrome, and Edge, Playtime checks the running browser’s media key override while Settings is open. Click **Copy Address & Open Browser**, paste into the address bar, and press Return. Set **Hardware Media Key Handling** to **Disabled** if available, then relaunch. Choose **Default** and relaunch to undo. A missing override does not prove how the browser behaves.
+- For Firefox, search its settings for **Control media**. For Safari, close the media tab and resume playback in your music app. Playtime shows instructions when it can’t read a live value.
 
-## Optional priority routing
+Disabling browser handling removes all its tabs from media key control. macOS still chooses among the other apps.
 
-To choose a player explicitly, open **Settings…** from the stopwatch and click **Enable…** beside **Priority routing**. This requires broad system access. Once enabled, **Automatic** tries these in order on each press.
+## Optional system-wide control
+
+To enforce the saved choice, go to **Settings → Advanced → System-wide player control → Review…**. The required permission can let Playtime control other apps and access all your data. You can skip it if the browser change solves the problem.
+
+With access enabled, **Automatic** tries these in order on each press.
 
 1. [cliamp](https://github.com/bjarneo/cliamp) gets the key when its local control socket is available.
 2. Spotify gets the key if the desktop app is open.
 3. macOS handles the original key through Now Playing.
 
-Paused players count, so you can resume a song. To override the order, use the stopwatch menu or **Settings → Preferred player** to choose **cliamp**, **Spotify**, or **Browser / macOS**. Playtime remembers your choice. If a selected app is closed, the key passes through to macOS.
-
-Browser mode hands control back to the system. Start playback in the tab you want first. macOS can select another media app if it was the last one playing.
+Paused players count, so you can resume a song. If a selected player is closed, the key passes through to macOS. **macOS Now Playing** always passes keys through and needs no permission.
 
 ## Install from source
 
@@ -41,9 +42,9 @@ make check
 open build
 ```
 
-Drag **Playtime.app** into Applications and open it. The stopwatch menu shows who handles your keys. You can keep using the Brave check with macOS handling playback.
+Drag **Playtime.app** into Applications and open it. Click the stopwatch to choose a player or open Settings.
 
-If you want priority routing, review the warning after clicking **Enable…** before opening System Settings. Playtime reveals the running copy in Finder. Under **Privacy & Security**, add that copy to **System & App Protection Override** (called **Accessibility** on older macOS releases). If an upgrade breaks routing, remove the old entry and add the new copy. You can revoke this permission at any time.
+For optional system-wide control, read the warning under **Advanced** before opening System Settings. Playtime reveals the running copy in Finder. Under **Privacy & Security**, add that copy to **System & App Protection Override** (called **Accessibility** on older macOS releases). If an upgrade breaks routing, remove the old entry and add the new copy. You can revoke this permission at any time.
 
 - Turn on **Settings → Start at login** to launch Playtime automatically. If a login agent already starts Playtime, it can pass `--managed-login` to avoid a second login item.
 - Allow Playtime to control Spotify when macOS asks. You can review that permission under **Privacy & Security → Automation**.
@@ -53,6 +54,6 @@ Local builds are ad hoc signed. To uninstall, turn off **Start at login**, quit 
 
 ## Development
 
-`make` builds the app, including its icon, with Apple system tools. `make check` also runs the Settings window, Brave setup, and media key tests and Clang static analysis. Tests use a disposable local socket and synthetic events. They don't post any keys to your desktop.
+`make` builds the app, including its icon, with Apple system tools. `make check` also runs the Settings window, browser detection, and media key tests and Clang static analysis. Tests use a disposable local socket and synthetic events. They don't post any keys to your desktop.
 
 See [SECURITY.md](SECURITY.md) for the permission model and review checklist. Playtime is released under the [MIT license](LICENSE).

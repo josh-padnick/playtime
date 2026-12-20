@@ -1,4 +1,5 @@
 #import "Settings.h"
+#import "BrowserStatus.h"
 #import <ServiceManagement/ServiceManagement.h>
 
 // An accessory app has no main menu to handle the standard window shortcut.
@@ -27,7 +28,7 @@ static NSTextField *caption(void) {
     return text;
 }
 
-static NSStackView *row(NSString *symbol, NSColor *color, NSString *title,
+static NSStackView *row(NSString *symbol, NSColor *color, NSTextField *title,
                         NSTextField *detail, NSView *control) {
     NSImageView *icon = [NSImageView imageViewWithImage:
         [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]];
@@ -35,7 +36,7 @@ static NSStackView *row(NSString *symbol, NSColor *color, NSString *title,
         weight:NSFontWeightMedium];
     icon.contentTintColor = color;
     [icon.widthAnchor constraintEqualToConstant:24].active = YES;
-    NSStackView *labels = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:title], detail]];
+    NSStackView *labels = [NSStackView stackViewWithViews:@[title, detail]];
     labels.orientation = NSUserInterfaceLayoutOrientationVertical;
     labels.alignment = NSLayoutAttributeLeading;
     labels.spacing = 3;
@@ -101,7 +102,11 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 @property(nonatomic, strong) NSButton *enable, *approve;
 @property(nonatomic, strong) NSPopUpButton *player;
 @property(nonatomic, strong) NSSwitch *login;
-@property(nonatomic, strong) NSView *braveRow, *spotifyRow;
+@property(nonatomic, strong) NSView *spotifyRow, *browserDetails;
+@property(nonatomic, strong) BrowserStatus *browser;
+@property(nonatomic, strong) NSTextField *browserName, *browserSummary, *instructions, *address;
+@property(nonatomic, strong) NSButton *detailsButton, *openButton;
+@property(nonatomic) BOOL readingBrowser;
 @end
 
 @implementation Settings
@@ -113,6 +118,8 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     self.settingsDelegate = delegate;
     window.title = @"Playtime Settings";
     window.releasedWhenClosed = NO;
+    window.collectionBehavior |= NSWindowCollectionBehaviorMoveToActiveSpace |
+                                 NSWindowCollectionBehaviorFullScreenAuxiliary;
     window.delegate = self;
     self.stack = [NSStackView new];
     self.stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -126,10 +133,29 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
         [self.stack.topAnchor constraintEqualToAnchor:window.contentView.topAnchor constant:18],
     ]];
 
-    self.routingDetail = caption();
-    self.enable = [NSButton buttonWithTitle:@"Enable…" target:delegate action:@selector(enableRouting:)];
-    NSView *routing = row(@"arrow.triangle.branch", NSColor.systemBlueColor, @"Priority routing",
-                          self.routingDetail, self.enable);
+    self.browserName = [NSTextField labelWithString:@"Checking browser…"];
+    self.browserSummary = caption();
+    self.detailsButton = [NSButton buttonWithTitle:@"Details" target:self action:@selector(toggleDetails:)];
+    NSView *browser = row(@"globe", NSColor.systemBlueColor, self.browserName,
+                          self.browserSummary, self.detailsButton);
+    self.instructions = [NSTextField wrappingLabelWithString:@""];
+    self.instructions.preferredMaxLayoutWidth = 410;
+    self.instructions.font = [NSFont systemFontOfSize:12];
+    self.address = [NSTextField labelWithString:@""];
+    self.address.font = [NSFont monospacedSystemFontOfSize:12 weight:NSFontWeightRegular];
+    self.address.selectable = YES;
+    self.openButton = [NSButton buttonWithTitle:@"Copy Address & Open Browser" target:self
+                                       action:@selector(openBrowser:)];
+    NSStackView *details = [NSStackView stackViewWithViews:@[self.instructions, self.address, self.openButton]];
+    details.orientation = NSUserInterfaceLayoutOrientationVertical;
+    details.alignment = NSLayoutAttributeLeading;
+    details.edgeInsets = NSEdgeInsetsMake(12, 18, 14, 18);
+    details.spacing = 10;
+    self.openButton.hidden = self.address.hidden = YES;
+    self.browserDetails = details;
+    section(self.stack, @"Default Browser", @[browser, details]);
+    details.hidden = YES;
+
     self.playerDetail = caption();
     self.player = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [self.player addItemsWithTitles:players];
@@ -137,17 +163,12 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     self.player.target = self;
     self.player.action = @selector(changePlayer:);
     self.player.accessibilityLabel = @"Preferred player";
-    NSView *player = row(@"playpause.fill", NSColor.systemBlueColor, @"Preferred player",
+    NSView *player = row(@"playpause.fill", NSColor.systemBlueColor, [NSTextField labelWithString:@"Preferred player"],
                          self.playerDetail, self.player);
-    NSTextField *braveDetail = caption();
-    braveDetail.stringValue = @"Test whether Brave takes over playback keys.";
-    NSButton *check = [NSButton buttonWithTitle:@"Check…" target:delegate action:@selector(reviewBrave:)];
-    check.accessibilityLabel = @"Check Brave media keys";
-    self.braveRow = row(@"globe", NSColor.systemOrangeColor, @"Brave Browser", braveDetail, check);
     self.spotifyDetail = caption();
     NSButton *automation = [NSButton buttonWithTitle:@"Automation…" target:self action:@selector(openAutomation:)];
-    self.spotifyRow = row(@"music.note", NSColor.systemGreenColor, @"Spotify", self.spotifyDetail, automation);
-    section(self.stack, @"Media Keys", @[routing, player, self.braveRow, self.spotifyRow]);
+    self.spotifyRow = row(@"music.note", NSColor.systemGreenColor, [NSTextField labelWithString:@"Spotify"], self.spotifyDetail, automation);
+
 
     self.login = [NSSwitch new];
     self.login.target = self;
@@ -157,9 +178,84 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     NSStackView *startup = [NSStackView stackViewWithViews:@[self.approve, self.login]];
     [startup setHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.loginDetail = caption();
-    section(self.stack, @"General", @[row(@"power", NSColor.secondaryLabelColor, @"Start at login",
-                                         self.loginDetail, startup)]);
+    NSView *login = row(@"power", NSColor.secondaryLabelColor, [NSTextField labelWithString:@"Start at login"],
+                        self.loginDetail, startup);
+    section(self.stack, @"General", @[player, self.spotifyRow, login]);
+
+    self.routingDetail = caption();
+    self.enable = [NSButton buttonWithTitle:@"Review…" target:delegate action:@selector(enableRouting:)];
+    NSView *routing = row(@"exclamationmark.shield", NSColor.systemOrangeColor,
+                          [NSTextField labelWithString:@"System-wide player control"], self.routingDetail, self.enable);
+    section(self.stack, @"Advanced", @[routing]);
+    NSTextField *hint = [NSTextField wrappingLabelWithString:
+        @"If browser tabs take over, try Default Browser → Details first. Changing your browser settings requires no extra permissions."];
+    hint.font = [NSFont systemFontOfSize:12];
+    hint.textColor = NSColor.secondaryLabelColor;
+    hint.preferredMaxLayoutWidth = 458;
+    [self.stack setCustomSpacing:8 afterView:self.stack.arrangedSubviews.lastObject];
+    [self.stack addArrangedSubview:hint];
+    [hint.widthAnchor constraintEqualToAnchor:self.stack.widthAnchor].active = YES;
     return self;
+}
+
+- (void)bringToFront {
+    NSWindow *window = self.window;
+    if (NSApp.hidden) [NSApp unhide:nil];
+    if (window.miniaturized) [window deminiaturize:nil];
+    [NSApp activate];
+    [window makeKeyAndOrderFront:nil];
+    // Activation is cooperative. Raise this window even if another app stays active.
+    [window orderFrontRegardless];
+}
+
+- (void)refreshBrowser {
+    if (self.readingBrowser) return;
+    self.readingBrowser = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        BrowserStatus *browser = BrowserStatus.current;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.readingBrowser = NO;
+            [self displayBrowser:browser];
+        });
+    });
+}
+
+- (void)displayBrowser:(BrowserStatus *)browser {
+    if ([self.browser.url isEqual:browser.url] && [self.browser.summary isEqual:browser.summary]) return;
+    self.browser = browser;
+    self.browserName.stringValue = browser.name;
+    self.browserSummary.stringValue = browser.summary;
+    self.instructions.stringValue = browser.instructions;
+    self.address.stringValue = browser.address ?: @"";
+    self.openButton.hidden = self.address.hidden = !browser.address;
+    self.openButton.title = @"Copy Address & Open Browser";
+    [self fitWindow];
+}
+
+- (void)toggleDetails:(NSButton *)sender {
+    self.browserDetails.hidden = !self.browserDetails.hidden;
+    sender.title = self.browserDetails.hidden ? @"Details" : @"Hide Details";
+    [self fitWindow];
+}
+
+- (void)openBrowser:(NSButton *)sender {
+    BrowserStatus *browser = self.browser;
+    if (!browser.address || !browser.url) return;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board clearContents];
+    if (![board setString:browser.address forType:NSPasteboardTypeString]) {
+        sender.title = @"Copy Failed · Select Address Above";
+        return;
+    }
+    sender.title = @"Copied · Paste in the Address Bar";
+    [NSWorkspace.sharedWorkspace openApplicationAtURL:browser.url
+        configuration:NSWorkspaceOpenConfiguration.configuration
+        completionHandler:^(NSRunningApplication *app, NSError *error) {
+            (void)app;
+            if (error) dispatch_async(dispatch_get_main_queue(), ^{
+                if (browser == self.browser) sender.title = @"Copied · Open Browser Manually";
+            });
+        }];
 }
 
 - (void)changePlayer:(NSPopUpButton *)sender {
@@ -169,6 +265,7 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     (void)notification;
     [self.settingsDelegate refreshSettings];
+    [self refreshBrowser];
 }
 
 - (void)openAutomation:(id)sender {
@@ -196,14 +293,12 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 }
 
 - (void)updateRouting:(BOOL)active selection:(NSInteger)selection detail:(NSString *)detail
-       braveAvailable:(BOOL)brave spotifyError:(NSString *)error {
-    self.routingDetail.stringValue = active ? @"Playtime controls the playback keys." : @"macOS currently handles playback keys.";
-    self.enable.title = active ? @"Manage…" : @"Enable…";
-    self.enable.accessibilityLabel = active ? @"Manage priority routing" : @"Enable priority routing";
-    self.player.enabled = active;
+                 spotifyError:(NSString *)error {
+    self.routingDetail.stringValue = active ? @"On. Playtime can control other apps." : @"Optional. Can grant access to all your data.";
+    self.enable.title = active ? @"Manage…" : @"Review…";
+    self.enable.accessibilityLabel = active ? @"Manage media key access" : @"Review system-wide player control";
     [self.player selectItemAtIndex:selection];
     self.playerDetail.stringValue = detail;
-    self.braveRow.hidden = !brave;
     self.spotifyDetail.stringValue = error ?: @"";
     self.spotifyRow.hidden = !error;
 
@@ -217,6 +312,10 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     self.loginDetail.stringValue = managed ? @"Managed by your login agent." :
         approval ? @"Approve Playtime in System Settings." : @"Open Playtime when you sign in.";
 
+    [self fitWindow];
+}
+
+- (void)fitWindow {
     [self.window.contentView layoutSubtreeIfNeeded];
     NSSize size = NSMakeSize(504, ceil(self.stack.fittingSize.height) + 40);
     if (!NSEqualSizes(self.window.contentView.frame.size, size)) [self.window setContentSize:size];

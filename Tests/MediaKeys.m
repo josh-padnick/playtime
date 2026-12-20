@@ -30,17 +30,20 @@ static void checkPress(int listener, int code, NSString *expected) {
     close(fd);
 }
 
-static void checkBraveSetup(void) {
-    assert([BraveSetup outputChangedFrom:BraveIdle to:BravePlaying]);
-    assert([BraveSetup outputChangedFrom:BravePlaying to:BraveIdle]);
-    for (BraveState state = BraveMissing; state <= BravePlaying; state++) {
-        assert(![BraveSetup outputChangedFrom:state to:state]);
-        assert(![BraveSetup outputChangedFrom:state to:BraveOpen]);
-        assert(![BraveSetup outputChangedFrom:BraveOpen to:state]);
+static void checkMenu(Playtime *app, NSMenu *menu, BOOL active) {
+    [app populateMenu:menu active:active];
+    assert(menu.numberOfItems == 8);
+    for (Mode choice = Automatic; choice <= Browser; choice++) {
+        NSMenuItem *item = [menu itemAtIndex:choice + 1];
+        assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
+        assert((item.state == NSControlStateValueOn) == (choice == mode));
     }
-    assert([[BraveSetup summary:BraveInstalled player:nil] isEqualToString:@"Brave is installed"]);
-    assert([[BraveSetup summary:BraveOpen player:@"cliamp"] isEqualToString:@"Brave and cliamp are both open"]);
-    assert([[BraveSetup summary:BraveOpen player:nil] isEqualToString:@"Brave is running"]);
+    assert([menu itemAtIndex:5].separatorItem);
+    NSMenuItem *settings = [menu itemAtIndex:6];
+    assert(settings.action == @selector(settings:) && [settings.keyEquivalent isEqualToString:@","]);
+    assert((settings.subtitle.length > 0) == (!active && mode != Browser));
+    assert([menu itemAtIndex:7].action == @selector(terminate:));
+    assert([menu indexOfItemWithTarget:app andAction:@selector(enableRouting:)] == -1);
 }
 
 int main(void) {
@@ -52,32 +55,22 @@ int main(void) {
         assert(bind(listener, (struct sockaddr *)&address, sizeof(address)) == 0);
         assert(listen(listener, 5) == 0);
         assert(!signedBySpotify(getpid()));
-        // Even with a valid socket and a saved choice, an inactive tap must
-        // never show a player as controlling the keyboard.
+        // A preference can be saved even when macOS still controls the keys.
         assert(!listening());
         mode = Cliamp;
         Playtime *app = [Playtime new];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
         assert(chmod(address.sun_path, 0600) == 0);
-        checkBraveSetup();
         [app menuNeedsUpdate:menu];
-        assert(menu.numberOfItems == 4);
-        assert([[menu itemWithTitle:@"Settings…"].keyEquivalent isEqualToString:@","]);
-        assert([menu indexOfItemWithTarget:app andAction:@selector(reviewBrave:)] == -1);
-        assert([menu indexOfItemWithTarget:app andAction:@selector(settings:)] >= 0);
-        assert([menu indexOfItemWithTarget:app andAction:@selector(choose:)] == -1);
-        assert(![menu itemWithTitle:@"cliamp"]);
-        [app populateMenu:menu active:YES];
-        assert(menu.numberOfItems == 7);
-        for (Mode choice = Automatic; choice <= Browser; choice++) {
-            NSMenuItem *item = [menu itemAtIndex:choice];
-            assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
-            assert((item.state == NSControlStateValueOn) == (choice == mode));
-        }
-        assert([menu itemAtIndex:4].separatorItem);
-        assert([menu itemAtIndex:5].action == @selector(settings:));
-        assert([menu itemAtIndex:6].action == @selector(terminate:));
+        assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOn);
+        checkMenu(app, menu, NO);
+        checkMenu(app, menu, YES);
+        mode = Browser;
+        checkMenu(app, menu, NO);
+        mode = Cliamp;
         assert(chmod(address.sun_path, 0666) == 0);
+        [app menuNeedsUpdate:menu];
+        assert([menu itemWithTitle:@"cliamp (not running)"].state == NSControlStateValueOn);
         assert(!handled(NX_KEYTYPE_PLAY, NX_KEYDOWN << 8));
         assert(chmod(address.sun_path, 0600) == 0);
         assert(rename("./cliamp.sock", "./other.sock") == 0);

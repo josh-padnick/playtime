@@ -1,6 +1,13 @@
 // Exercise AppKit controls offscreen. No event tap, login changes or real players.
 #import "../Sources/Settings.h"
+#import "../Sources/BrowserStatus.h"
 #include <assert.h>
+
+@interface Settings (Testing)
+- (void)displayBrowser:(BrowserStatus *)browser;
+- (void)toggleDetails:(NSButton *)sender;
+- (void)openBrowser:(NSButton *)sender;
+@end
 
 @interface TestDelegate : NSObject <SettingsDelegate>
 @property(nonatomic) NSInteger selection;
@@ -10,7 +17,6 @@
 - (void)choose:(NSMenuItem *)item { self.selection = item.tag; }
 - (void)refreshSettings {}
 - (void)enableRouting:(id)sender { (void)sender; assert(false); }
-- (void)reviewBrave:(id)sender { (void)sender; assert(false); }
 @end
 
 static id findControl(NSView *view, Class type, SEL action) {
@@ -29,35 +35,62 @@ int main(void) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         TestDelegate *delegate = [TestDelegate new];
         Settings *settings = [[Settings alloc] initWithDelegate:delegate
-            players:@[@"Automatic", @"cliamp", @"Spotify", @"Browser / macOS"]];
+            players:@[@"Automatic", @"cliamp", @"Spotify", @"macOS Now Playing"]];
         NSView *content = settings.window.contentView;
-        [settings updateRouting:NO selection:1 detail:@"Enable priority routing to choose a player."
-                 braveAvailable:NO spotifyError:nil];
+        [settings updateRouting:NO selection:1 detail:@"Saved. macOS still chooses the player."
+                 spotifyError:nil];
         [content layoutSubtreeIfNeeded];
         CGFloat height = content.frame.size.height;
         NSButton *enable = findControl(content, NSButton.class, @selector(enableRouting:));
-        assert(enable.target == delegate && [enable.title isEqualToString:@"Enable…"]);
+        assert(enable.target == delegate && [enable.title isEqualToString:@"Review…"]);
         NSPopUpButton *player = findControl(content, NSPopUpButton.class, NULL);
-        assert(!player.enabled && player.indexOfSelectedItem == 1);
+        assert(player.enabled && player.indexOfSelectedItem == 1);
         NSSwitch *login = findControl(content, NSSwitch.class, NULL);
         assert(!login.enabled && login.state == NSControlStateValueOn);
-        assert(!findControl(content, NSButton.class, @selector(reviewBrave:)));
+        [player selectItemAtIndex:2];
+        assert([player sendAction:player.action to:player.target] && delegate.selection == 2);
 
-        [settings updateRouting:YES selection:0 detail:@"cliamp → Spotify → Browser / macOS"
-                 braveAvailable:YES spotifyError:@"Allow Spotify in Automation…"];
+        NSURL *url = [NSURL fileURLWithPath:@"/Applications/Brave Browser.app"];
+        [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
+                                                      state:MediaKeysDisabled]];
+        NSButton *details = findControl(content, NSButton.class, @selector(toggleDetails:));
+        assert(details && [details sendAction:details.action to:details.target]);
+        [content layoutSubtreeIfNeeded];
+        assert(content.frame.size.height > height);
+        assert(findControl(content, NSButton.class, @selector(openBrowser:)));
+        [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
+                                                      state:MediaKeysEnabled]];
+        [settings displayBrowser:[BrowserStatus statusForURL:[NSURL fileURLWithPath:@"/Applications/Safari.app"]
+                                                 identifier:@"com.apple.Safari" state:MediaKeysUnknown]];
+        assert(!findControl(content, NSButton.class, @selector(openBrowser:)));
+        assert([details sendAction:details.action to:details.target]);
+
+        [settings updateRouting:YES selection:0 detail:@"cliamp → Spotify → macOS Now Playing"
+                 spotifyError:@"Allow Spotify in Automation…"];
         [content layoutSubtreeIfNeeded];
         assert(content.frame.size.height > height);
         assert([enable.title isEqualToString:@"Manage…"]);
-        NSButton *check = findControl(content, NSButton.class, @selector(reviewBrave:));
-        assert(check.target == delegate);
         assert(player.enabled && player.indexOfSelectedItem == 0);
         [player selectItemAtIndex:3];
         assert([player sendAction:player.action to:player.target]);
         assert(delegate.selection == 3);
         [settings updateRouting:YES selection:3 detail:@"Use the system’s Now Playing app."
-                 braveAvailable:NO spotifyError:nil];
+                 spotifyError:nil];
         [content layoutSubtreeIfNeeded];
         assert(content.frame.size.height == height);
+
+        NSWindow *window = settings.window;
+        NSWindow *cover = [[NSWindow alloc] initWithContentRect:NSMakeRect(-12000, -12000, 550, 460)
+            styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+        [window setFrameOrigin:NSMakePoint(-12000, -12000)];
+        [settings bringToFront];
+        [cover orderFrontRegardless];
+        assert([NSApp.orderedWindows indexOfObject:cover] < [NSApp.orderedWindows indexOfObject:window]);
+        [settings bringToFront];
+        assert(window == settings.window && window.level == NSNormalWindowLevel);
+        assert([NSApp.orderedWindows indexOfObject:window] < [NSApp.orderedWindows indexOfObject:cover]);
+        [cover orderOut:nil];
+        [window performClose:nil];
     }
     return 0;
 }

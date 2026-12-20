@@ -1,5 +1,4 @@
 #import <Cocoa/Cocoa.h>
-#import "BraveSetup.h"
 #import "Settings.h"
 #import <IOKit/hidsystem/ev_keymap.h>
 #import <IOKit/hidsystem/IOLLEvent.h>
@@ -54,7 +53,7 @@ static NSString *spotifyError;
 static dispatch_queue_t spotifyQueue;
 
 static NSArray<NSString *> *playerNames(void) {
-    return @[@"Automatic", @"cliamp", @"Spotify", @"Browser / macOS"];
+    return @[@"Automatic", @"cliamp", @"Spotify", @"macOS Now Playing"];
 }
 
 static NSRunningApplication *spotifyApp(void) {
@@ -154,8 +153,13 @@ static CGEventRef filter(CGEventTapProxy proxy, CGEventType type, CGEventRef eve
     return event;
 }
 
+// Available since macOS 14.4, but missing from the pinned SDK headers.
+@interface NSMenuItem (Subtitle)
+@property(copy) NSString *subtitle;
+@end
+
 // Draw in points, so AppKit can render a crisp template at either display scale.
-static NSImage *menuIcon(BOOL needsPermission) {
+static NSImage *menuIcon(void) {
     NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO
         drawingHandler:^BOOL(NSRect rect) {
             (void)rect;
@@ -171,21 +175,15 @@ static NSImage *menuIcon(BOOL needsPermission) {
             button.lineWidth = 1.6;
             button.lineCapStyle = NSLineCapStyleRound;
             [button stroke];
-            if (needsPermission) {
-                [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(8, 7, 2, 4.75)
-                                                 xRadius:1 yRadius:1] fill];
-                [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(8, 3.9, 2, 2)] fill];
-            } else {
-                NSBezierPath *play = [NSBezierPath bezierPath];
-                [play moveToPoint:NSMakePoint(7.5, 10.6)];
-                [play lineToPoint:NSMakePoint(12, 7.75)];
-                [play lineToPoint:NSMakePoint(7.5, 4.9)];
-                [play closePath];
-                play.lineJoinStyle = NSLineJoinStyleRound;
-                play.lineWidth = 1.15;
-                [play fill];
-                [play stroke];
-            }
+            NSBezierPath *play = [NSBezierPath bezierPath];
+            [play moveToPoint:NSMakePoint(7.5, 10.6)];
+            [play lineToPoint:NSMakePoint(12, 7.75)];
+            [play lineToPoint:NSMakePoint(7.5, 4.9)];
+            [play closePath];
+            play.lineJoinStyle = NSLineJoinStyleRound;
+            play.lineWidth = 1.15;
+            [play fill];
+            [play stroke];
             return YES;
         }];
     image.template = YES;
@@ -196,25 +194,27 @@ static NSImage *menuIcon(BOOL needsPermission) {
 @interface Playtime : NSObject <NSApplicationDelegate, NSMenuDelegate, SettingsDelegate>
 @property(nonatomic, strong) Settings *preferences;
 @property(nonatomic, strong) NSStatusItem *item;
-@property(nonatomic, strong) BraveSetup *braveSetup;
 @end
 
 @implementation Playtime
+
+- (void)updateToolTip {
+    BOOL pending = !listening() && mode != Browser;
+    self.item.button.toolTip = pending ? @"Playtime · Preference saved. macOS still chooses the player."
+        : [@"Playtime · " stringByAppendingString:playerNames()[mode]];
+}
 
 - (void)installTap:(NSTimer *)timer {
     // An Accessibility trust result is advisory. Only an enabled event tap
     // means the media keys can actually be intercepted.
     if (listening()) return;
-    if (!timer || tap) {
-        self.item.button.image = menuIcon(NO);
-        self.item.button.toolTip = @"Playtime · macOS handles media keys";
-    }
+    if (!timer || tap) [self updateToolTip];
     if (tap) {
         CFMachPortInvalidate(tap);
         CFRelease(tap);
         tap = NULL;
     }
-    // Let users address the browser conflict without any global access.
+    // Never prompt for access during background retries.
     if (!AXIsProcessTrusted() && !CGPreflightPostEventAccess()) return;
     tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
                            CGEventMaskBit(NX_SYSDEFINED), filter, NULL);
@@ -222,9 +222,7 @@ static NSImage *menuIcon(BOOL needsPermission) {
     CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
     CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
     CFRelease(source);
-    if (!listening()) return;
-    self.item.button.image = menuIcon(NO);
-    self.item.button.toolTip = @"Playtime · Priority routing enabled";
+    if (listening()) [self updateToolTip];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -238,49 +236,42 @@ static NSImage *menuIcon(BOOL needsPermission) {
     if (mode < Automatic || mode > Browser) mode = Automatic;
 
     self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    self.item.button.image = menuIcon();
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
     menu.delegate = self;
     self.item.menu = menu;
 
     [self installTap:nil];
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (!listening() && ![defaults boolForKey:@"offeredBraveSetup"] &&
-        BraveSetup.detectBrave != BraveMissing) {
-        [defaults setBool:YES forKey:@"offeredBraveSetup"];
-        [self reviewBrave:nil];
-    }
     [NSTimer scheduledTimerWithTimeInterval:3 target:self selector:@selector(refresh:)
                                  userInfo:nil repeats:YES];
 }
 
 - (void)refresh:(NSTimer *)timer {
     [self installTap:timer];
-    if (self.preferences.window.visible) [self refreshSettings];
+    if (self.preferences.window.visible) {
+        [self refreshSettings];
+        [self.preferences refreshBrowser];
+    }
 }
 
 - (void)choose:(NSMenuItem *)sender {
     mode = sender.tag;
     [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"mode"];
     if (self.preferences.window.visible) [self refreshSettings];
-}
-
-- (void)reviewBrave:(id)sender {
-    (void)sender;
-    if (!self.braveSetup) self.braveSetup = [BraveSetup new];
-    NSString *player = privateSocket() ? @"cliamp" : spotifyApp().finishedLaunching ? @"Spotify" : nil;
-    [self.braveSetup showForPlayer:player];
+    [self updateToolTip];
 }
 
 - (void)enableRouting:(id)sender {
     (void)sender;
     if (!listening()) {
         NSAlert *warning = [NSAlert new];
-        warning.messageText = @"Allow system-wide media key routing?";
-        warning.informativeText = @"This optional macOS permission lets Playtime intercept playback keys. It also grants broad control over your apps and data. You can check Brave’s media settings without granting it.";
-        [warning addButtonWithTitle:@"Cancel"];
+        warning.messageText = @"Allow system-wide control?";
+        warning.informativeText = @"This permission can let Playtime control other apps and access all your data. Playtime uses it to intercept Play/Pause, Previous, and Next.\n\n"
+            "If browser tabs are taking over, change the browser’s media key setting instead. That needs no extra permission and leaves macOS in charge of other players.";
+        [warning addButtonWithTitle:@"Not Now"];
         [warning addButtonWithTitle:@"Open System Settings"];
+        [NSApp activate];
         if ([warning runModal] != NSAlertSecondButtonReturn) return;
-        self.item.button.image = menuIcon(YES);
         NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
         AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
         // An ad hoc build may share its display name with a previous install.
@@ -293,17 +284,18 @@ static NSImage *menuIcon(BOOL needsPermission) {
 - (void)refreshSettings {
     BOOL active = listening();
     BOOL spotify = spotifyApp().finishedLaunching;
-    NSString *detail = @"Enable priority routing to choose a player.";
-    if (active) {
-        switch (mode) {
-            case Automatic: detail = @"cliamp → Spotify → Browser / macOS"; break;
-            case Cliamp: detail = privateSocket() ? @"cliamp is running." : @"cliamp is closed. Using macOS."; break;
-            case Spotify: detail = spotify ? @"Spotify is running." : @"Spotify is closed. Using macOS."; break;
-            case Browser: detail = @"Use the system’s Now Playing app."; break;
-        }
+    NSString *detail;
+    if (mode == Browser) {
+        detail = @"Use the active app or browser tab.";
+    } else if (!active) {
+        detail = @"Saved. macOS still chooses the player.";
+    } else if (mode == Automatic) {
+        detail = @"cliamp → Spotify → macOS Now Playing";
+    } else {
+        BOOL available = mode == Cliamp ? privateSocket() : spotify;
+        detail = available ? @"Receives Play/Pause, Previous, and Next." : @"Not running. Using macOS Now Playing.";
     }
     [self.preferences updateRouting:active selection:mode detail:detail
-                     braveAvailable:BraveSetup.detectBrave != BraveMissing
                        spotifyError:spotify ? spotifyError : nil];
 }
 
@@ -312,37 +304,37 @@ static NSImage *menuIcon(BOOL needsPermission) {
     BOOL firstOpen = !self.preferences;
     if (firstOpen) self.preferences = [[Settings alloc] initWithDelegate:self players:playerNames()];
     [self refreshSettings];
+    [self.preferences refreshBrowser];
     if (firstOpen) [self.preferences.window center];
-    [NSApp activate];
-    [self.preferences showWindow:nil];
+    // Wait until the status menu has finished restoring the previous app's focus.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.preferences bringToFront];
+    });
 }
 
 - (void)populateMenu:(NSMenu *)menu active:(BOOL)active {
     [menu removeAllItems];
-    BOOL warning = NO;
-    if (active) {
-        NSArray *titles = playerNames();
-        NSArray *symbols = @[@"arrow.triangle.branch", @"terminal", @"music.note", @"globe"];
-        BOOL cliamp = privateSocket(), spotify = spotifyApp().finishedLaunching;
-        warning = spotify && spotifyError != nil;
-        NSString *current = cliamp ? titles[Cliamp] : spotify ? titles[Spotify] : titles[Browser];
-        for (Mode choice = Automatic; choice <= Browser; choice++) {
-            NSMenuItem *row = [menu addItemWithTitle:titles[choice] action:@selector(choose:) keyEquivalent:@""];
-            row.target = self;
-            row.tag = choice;
-            row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
-            row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
-            if (choice == Automatic) row.toolTip = [@"Currently " stringByAppendingString:current];
-            if ((choice == Cliamp && !cliamp) || (choice == Spotify && !spotify)) {
-                row.toolTip = @"Not running. macOS handles the keys until this player opens.";
-            }
-        }
-    } else {
-        [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"macOS handles media keys"]];
+    NSArray *titles = playerNames();
+    NSArray *symbols = @[@"arrow.triangle.branch", @"terminal", @"music.note", @"play.circle"];
+    BOOL cliamp = privateSocket(), spotify = spotifyApp().finishedLaunching;
+    BOOL warning = active && spotify && spotifyError != nil;
+    [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"Preferred Player"]];
+    for (Mode choice = Automatic; choice <= Browser; choice++) {
+        BOOL closed = (choice == Cliamp && !cliamp) || (choice == Spotify && !spotify);
+        NSString *title = closed ? [titles[choice] stringByAppendingString:@" (not running)"] : titles[choice];
+        NSMenuItem *row = [menu addItemWithTitle:title action:@selector(choose:) keyEquivalent:@""];
+        row.target = self;
+        row.tag = choice;
+        row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
+        row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
+        if (choice == Automatic) row.toolTip = @"Try cliamp, then Spotify, then macOS Now Playing.";
+        if (closed) row.toolTip = @"Use macOS Now Playing until this player opens.";
+        if (choice == Browser) row.toolTip = @"Let macOS choose the active app or browser tab.";
     }
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *settings = [menu addItemWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
     settings.target = self;
+    if (!active && mode != Browser) settings.subtitle = @"Preference saved. macOS still chooses.";
     settings.image = [NSImage imageWithSystemSymbolName:warning ? @"exclamationmark.triangle" : @"gearshape"
                                accessibilityDescription:warning ? spotifyError : nil];
     if (warning) settings.toolTip = spotifyError;
