@@ -30,6 +30,26 @@ static void checkPress(int listener, int code, NSString *expected) {
     close(fd);
 }
 
+static void checkBraveSetup(Playtime *app, NSMenu *menu) {
+    assert([BraveSetup outputChangedFrom:BraveIdle to:BravePlaying]);
+    assert([BraveSetup outputChangedFrom:BravePlaying to:BraveIdle]);
+    for (BraveState state = BraveMissing; state <= BravePlaying; state++) {
+        assert(![BraveSetup outputChangedFrom:state to:state]);
+        assert(![BraveSetup outputChangedFrom:state to:BraveOpen]);
+        assert(![BraveSetup outputChangedFrom:BraveOpen to:state]);
+    }
+    [app populateMenu:menu brave:BraveMissing];
+    assert([menu indexOfItemWithTarget:app andAction:@selector(reviewBrave:)] == -1);
+    [app populateMenu:menu brave:BraveInstalled];
+    NSMenuItem *item = [menu itemWithTitle:@"Check Brave Media Keys…"];
+    assert(item.target == app && item.action == @selector(reviewBrave:));
+    assert([item.subtitle isEqualToString:@"Brave is installed"]);
+    [app populateMenu:menu brave:BraveOpen];
+    item = [menu itemWithTitle:@"Check Brave Media Keys…"];
+    assert([item.subtitle isEqualToString:@"Brave and cliamp are both open"]);
+    assert([[BraveSetup summary:BraveOpen player:nil] isEqualToString:@"Brave is running"]);
+}
+
 int main(void) {
     @autoreleasepool {
         // The test runs in a temporary directory and never opens the real socket.
@@ -45,7 +65,8 @@ int main(void) {
         mode = Cliamp;
         Playtime *app = [Playtime new];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
-        [app menuNeedsUpdate:menu];
+        assert(chmod(address.sun_path, 0600) == 0);
+        checkBraveSetup(app, menu);
         assert([menu indexOfItemWithTarget:app andAction:@selector(settings:)] >= 0);
         assert([menu indexOfItemWithTarget:app andAction:@selector(choose:)] == -1);
         assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOff);

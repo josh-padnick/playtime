@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import "BraveSetup.h"
 #import <IOKit/hidsystem/ev_keymap.h>
 #import <IOKit/hidsystem/IOLLEvent.h>
 #import <Security/Security.h>
@@ -195,6 +196,7 @@ static NSImage *menuIcon(BOOL needsPermission) {
 
 @interface Playtime : NSObject <NSApplicationDelegate, NSMenuDelegate>
 @property(nonatomic, strong) NSStatusItem *item;
+@property(nonatomic, strong) BraveSetup *braveSetup;
 @end
 
 @implementation Playtime
@@ -204,15 +206,16 @@ static NSImage *menuIcon(BOOL needsPermission) {
     // means the media keys can actually be intercepted.
     if (listening()) return;
     if (!timer || tap) {
-        self.item.button.image = menuIcon(YES);
-        self.item.button.toolTip = @"Playtime is inactive. macOS controls the media keys.";
+        self.item.button.image = menuIcon(NO);
+        self.item.button.toolTip = @"Playtime · macOS handles media keys";
     }
     if (tap) {
         CFMachPortInvalidate(tap);
         CFRelease(tap);
         tap = NULL;
     }
-    if (timer && !AXIsProcessTrusted() && !CGPreflightPostEventAccess()) return;
+    // Let users address the browser conflict without any global access.
+    if (!AXIsProcessTrusted() && !CGPreflightPostEventAccess()) return;
     tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
                            CGEventMaskBit(NX_SYSDEFINED), filter, NULL);
     if (!tap) return;
@@ -221,7 +224,7 @@ static NSImage *menuIcon(BOOL needsPermission) {
     CFRelease(source);
     if (!listening()) return;
     self.item.button.image = menuIcon(NO);
-    self.item.button.toolTip = @"Playtime";
+    self.item.button.toolTip = @"Playtime · Priority routing enabled";
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -240,9 +243,11 @@ static NSImage *menuIcon(BOOL needsPermission) {
     self.item.menu = menu;
 
     [self installTap:nil];
-    if (!listening()) {
-        NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
-        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if (!listening() && ![defaults boolForKey:@"offeredBraveSetup"] &&
+        BraveSetup.detectBrave != BraveMissing) {
+        [defaults setBool:YES forKey:@"offeredBraveSetup"];
+        [self reviewBrave:nil];
     }
     [NSTimer scheduledTimerWithTimeInterval:3 target:self selector:@selector(installTap:)
                                  userInfo:nil repeats:YES];
@@ -253,8 +258,24 @@ static NSImage *menuIcon(BOOL needsPermission) {
     [NSUserDefaults.standardUserDefaults setInteger:mode forKey:@"mode"];
 }
 
+- (void)reviewBrave:(id)sender {
+    (void)sender;
+    if (!self.braveSetup) self.braveSetup = [BraveSetup new];
+    NSString *player = privateSocket() ? @"cliamp" : spotifyApp().finishedLaunching ? @"Spotify" : nil;
+    [self.braveSetup showForPlayer:player];
+}
+
 - (void)settings:(NSMenuItem *)sender {
     if (!sender.tag) {
+        NSAlert *warning = [NSAlert new];
+        warning.messageText = @"Allow system-wide media key routing?";
+        warning.informativeText = @"This optional macOS permission lets Playtime intercept playback keys. It also grants broad control over your apps and data. You can check Brave’s media settings without granting it.";
+        [warning addButtonWithTitle:@"Cancel"];
+        [warning addButtonWithTitle:@"Open System Settings"];
+        if ([warning runModal] != NSAlertSecondButtonReturn) return;
+        self.item.button.image = menuIcon(YES);
+        NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
         // An ad hoc build may share its display name with a previous install.
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
     }
@@ -281,24 +302,32 @@ static NSImage *menuIcon(BOOL needsPermission) {
 }
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
+    [self populateMenu:menu brave:BraveSetup.detectBrave];
+}
+
+- (void)populateMenu:(NSMenu *)menu brave:(BraveState)brave {
     [menu removeAllItems];
     BOOL hasCliamp = privateSocket();
     BOOL hasSpotify = spotifyApp().finishedLaunching;
     NSString *current = hasCliamp ? @"cliamp" : hasSpotify ? @"Spotify" : @"Browser / macOS";
     [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"Playtime"]];
     BOOL active = listening();
+    if (brave != BraveMissing) {
+        NSMenuItem *browser = [menu addItemWithTitle:@"Check Brave Media Keys…" action:@selector(reviewBrave:)
+                                       keyEquivalent:@""];
+        browser.target = self;
+        browser.image = [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
+        browser.subtitle = [BraveSetup summary:brave player:hasCliamp ? @"cliamp" : hasSpotify ? @"Spotify" : nil];
+    }
     if (!active) {
-        NSMenuItem *setup = [menu addItemWithTitle:@"Enable Media Keys…" action:@selector(settings:)
+        NSMenuItem *setup = [menu addItemWithTitle:@"Enable Priority Routing…" action:@selector(settings:)
                                     keyEquivalent:@""];
         setup.target = self;
-        setup.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
-                                  accessibilityDescription:nil];
-        setup.subtitle = @"Inactive · macOS is handling your keys";
-        if (@available(macOS 27.3, *)) {
-            setup.toolTip = @"Add Playtime in Privacy & Security → System & App Protection Override.";
-        } else {
-            setup.toolTip = @"Add Playtime in Privacy & Security → Accessibility.";
-        }
+        setup.image = [NSImage imageWithSystemSymbolName:@"arrow.triangle.branch" accessibilityDescription:nil];
+        setup.subtitle = @"Optional · Requires system-wide access";
+        [menu addItem:NSMenuItem.separatorItem];
+        [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"macOS handles media keys"]];
+    } else if (brave != BraveMissing) {
         [menu addItem:NSMenuItem.separatorItem];
     }
     if (spotifyError && hasSpotify) {
