@@ -5,6 +5,7 @@ typedef NS_ENUM(NSInteger, MediaKeyState) {
 };
 
 @interface BrowserStatus : NSObject
+@property(nonatomic, readonly) MediaKeyState state;
 @property(nonatomic, readonly) NSURL *url;
 @property(nonatomic, readonly) NSString *name;
 @property(nonatomic, readonly) NSString *summary;

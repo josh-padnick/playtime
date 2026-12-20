@@ -104,19 +104,22 @@ static BOOL includesMediaKeys(const char *features) {
     status->_url = url;
     status->_name = url.lastPathComponent.stringByDeletingPathExtension ?: @"No default browser";
     NSString *scheme = flagsScheme(identifier);
+    status->_state = scheme ? state : MediaKeysUnknown;
     if (scheme) {
         status->_address = [scheme stringByAppendingString:@"://flags/#hardware-media-key-handling"];
         switch (state) {
-            case MediaKeysDisabled: status->_summary = @"Hardware media keys are disabled."; break;
-            case MediaKeysEnabled: status->_summary = @"Hardware media keys are enabled."; break;
-            case MediaKeysDefault: status->_summary = @"No explicit media key override detected."; break;
+            case MediaKeysDisabled: status->_summary = @"All set. Media key handling is disabled."; break;
+            case MediaKeysEnabled: status->_summary = @"Media keys are enabled. Tabs can take over."; break;
+            case MediaKeysDefault: status->_summary = @"Using the browser default. Check it manually."; break;
             case MediaKeysClosed: status->_summary = @"Open the browser to see its live setting."; break;
             case MediaKeysConflict:
-            case MediaKeysUnknown: status->_summary = @"Live setting unavailable. Check the flag."; break;
+            case MediaKeysUnknown: status->_summary = @"Can’t verify the setting. Check it manually."; break;
         }
         status->_instructions = state == MediaKeysDisabled
-            ? @"This browser has media key handling turned off. macOS still chooses among other players. To undo, paste the address below into the browser, set Hardware Media Key Handling to Default, then relaunch."
-            : @"To keep tabs from taking over, paste this address into the browser. Set Hardware Media Key Handling to Disabled if available, then relaunch. This affects all tabs and requires no extra permissions.";
+            ? @"Tabs in this browser won’t take over your media keys. To let tabs use the keys again, open the address below, choose Default for Hardware Media Key Handling and relaunch the browser."
+            : @"1. Paste the address below into the address bar and press Return.\n"
+               "2. Set Hardware Media Key Handling to Disabled if available.\n"
+               "3. Relaunch the browser. This affects all tabs.";
     } else if ([identifier hasPrefix:@"org.mozilla.firefox"]) {
         status->_address = @"about:preferences#general";
         status->_summary = @"Check playback controls in Firefox Settings.";

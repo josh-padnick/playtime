@@ -39,7 +39,11 @@ static void checkMenu(Playtime *app, NSMenu *menu, BOOL active) {
         assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
         assert((item.state == NSControlStateValueOn) == (choice == mode));
         assert((item.subtitle.length > 0) == (!active && choice == mode && mode != Browser));
-        if (choice == Automatic) assert([menu itemAtIndex:index++].separatorItem);
+        if (item.subtitle.length) assert([item.subtitle containsString:@"Permissive Mode is off"]);
+        if (choice == Automatic) {
+            assert([item.title isEqualToString:@"Use Priority Order"]);
+            assert([menu itemAtIndex:index++].separatorItem);
+        }
     }
     assert([menu itemAtIndex:index++].separatorItem);
     NSMenuItem *settings = [menu itemAtIndex:index++];

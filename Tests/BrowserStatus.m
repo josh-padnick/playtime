@@ -33,7 +33,13 @@ int main(void) {
         assert([BrowserStatus stateFromArguments:tab previous:MediaKeysUnknown] == MediaKeysUnknown);
         assert([BrowserStatus stateFromArguments:[off subdataWithRange:NSMakeRange(0, 27)]
                                         previous:MediaKeysUnknown] == MediaKeysUnknown);
-        assert([browser(@"com.brave.Browser", MediaKeysDisabled).summary containsString:@"disabled"]);
+        BrowserStatus *ready = browser(@"com.brave.Browser", MediaKeysDisabled);
+        assert(ready.state == MediaKeysDisabled && [ready.summary containsString:@"disabled"]);
+        BrowserStatus *fix = browser(@"com.brave.Browser", MediaKeysEnabled);
+        assert(fix.state == MediaKeysEnabled && [fix.instructions containsString:@"Disabled"]);
+        assert([fix.instructions containsString:@"Relaunch"]);
+        assert([fix.address isEqualToString:@"brave://flags/#hardware-media-key-handling"]);
+        assert(browser(@"unknown", MediaKeysDisabled).state == MediaKeysUnknown);
         assert([browser(@"com.google.Chrome", MediaKeysEnabled).address hasPrefix:@"chrome://"]);
         assert([browser(@"com.microsoft.edgemac", MediaKeysClosed).address hasPrefix:@"edge://"]);
         assert([browser(@"org.mozilla.firefox", MediaKeysUnknown).address hasPrefix:@"about:preferences"]);

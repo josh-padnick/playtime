@@ -53,7 +53,7 @@ static NSString *spotifyError;
 static dispatch_queue_t spotifyQueue;
 
 static NSArray<NSString *> *playerNames(void) {
-    return @[@"Automatic", @"cliamp", @"Spotify", @"macOS Now Playing"];
+    return @[@"Use Priority Order", @"cliamp", @"Spotify", @"macOS Now Playing"];
 }
 
 static NSRunningApplication *spotifyApp(void) {
@@ -200,7 +200,7 @@ static NSImage *menuIcon(void) {
 
 - (void)updateToolTip {
     BOOL pending = !listening() && mode != Browser;
-    self.item.button.toolTip = pending ? @"Playtime · Preference saved. macOS still chooses the player."
+    self.item.button.toolTip = pending ? @"Playtime · Permissive Mode is off. macOS chooses the player."
         : [@"Playtime · " stringByAppendingString:playerNames()[mode]];
 }
 
@@ -265,10 +265,12 @@ static NSImage *menuIcon(void) {
     (void)sender;
     if (!listening()) {
         NSAlert *warning = [NSAlert new];
-        warning.messageText = @"Allow system-wide control?";
-        warning.informativeText = @"This permission can let Playtime control other apps and access all your data. Playtime uses it to intercept Play/Pause, Previous, and Next.\n\n"
-            "If browser tabs are taking over, change the browser’s media key setting instead. That needs no extra permission and leaves macOS in charge of other players.";
-        [warning addButtonWithTitle:@"Not Now"];
+        warning.messageText = @"Turn on Permissive Mode?";
+        warning.informativeText =
+            @"Playtime can send media keys directly to your preferred player when it’s available, even if other apps try to take over.\n\n"
+             "The required macOS permission can let Playtime control other apps and read, change, or delete all your data.\n\n"
+             "We recommend adjusting your browser’s media key setting first. It needs no extra permissions.";
+        [warning addButtonWithTitle:@"Keep Off"];
         [warning addButtonWithTitle:@"Open System Settings"];
         [NSApp activate];
         if ([warning runModal] != NSAlertSecondButtonReturn) return;
@@ -288,7 +290,7 @@ static NSImage *menuIcon(void) {
     if (mode == Browser) {
         detail = @"Use the active app or browser tab.";
     } else if (!active) {
-        detail = @"Saved. macOS still chooses the player.";
+        detail = @"Only used when Permissive Mode is on.";
     } else if (mode == Automatic) {
         detail = @"cliamp → Spotify → macOS Now Playing";
     } else {
@@ -327,7 +329,7 @@ static NSImage *menuIcon(void) {
         row.tag = choice;
         row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
         row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
-        if (!active && choice == mode && choice != Browser) row.subtitle = @"macOS still chooses the player.";
+        if (!active && choice == mode && choice != Browser) row.subtitle = @"macOS chooses · Permissive Mode is off";
         if (choice == Automatic) row.toolTip = @"Try cliamp, then Spotify, then macOS Now Playing.";
         if (closed) row.toolTip = @"Use macOS Now Playing until this player opens.";
         if (choice == Browser) row.toolTip = @"Let macOS choose the active app or browser tab.";

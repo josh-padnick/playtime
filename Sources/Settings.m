@@ -28,14 +28,17 @@ static NSTextField *caption(void) {
     return text;
 }
 
-static NSStackView *row(NSString *symbol, NSColor *color, NSTextField *title,
-                        NSTextField *detail, NSView *control) {
+static NSImageView *rowIcon(NSString *symbol, NSColor *color) {
     NSImageView *icon = [NSImageView imageViewWithImage:
         [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil]];
     icon.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:17
         weight:NSFontWeightMedium];
     icon.contentTintColor = color;
     [icon.widthAnchor constraintEqualToConstant:24].active = YES;
+    return icon;
+}
+
+static NSStackView *row(NSImageView *icon, NSTextField *title, NSTextField *detail, NSView *control) {
     NSStackView *labels = [NSStackView stackViewWithViews:@[title, detail]];
     labels.orientation = NSUserInterfaceLayoutOrientationVertical;
     labels.alignment = NSLayoutAttributeLeading;
@@ -52,11 +55,19 @@ static NSStackView *row(NSString *symbol, NSColor *color, NSTextField *title,
     return line;
 }
 
-static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows) {
+static void section(NSStackView *stack, NSString *title, NSString *note, NSArray<NSView *> *rows,
+                    NSString *explanation) {
     NSTextField *heading = [NSTextField labelWithString:title];
     heading.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-    [stack addArrangedSubview:heading];
-    [stack setCustomSpacing:8 afterView:heading];
+    NSStackView *header = [NSStackView stackViewWithViews:@[heading]];
+    header.alignment = NSLayoutAttributeFirstBaseline;
+    if (note) {
+        NSTextField *label = caption();
+        label.stringValue = note;
+        [header addArrangedSubview:label];
+    }
+    [stack addArrangedSubview:header];
+    [stack setCustomSpacing:8 afterView:header];
     NSBox *box = [NSBox new];
     box.boxType = NSBoxCustom;
     box.borderWidth = 1;
@@ -93,6 +104,15 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     }
     [stack addArrangedSubview:box];
     [box.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+    if (explanation) {
+        NSTextField *hint = [NSTextField wrappingLabelWithString:explanation];
+        hint.font = [NSFont systemFontOfSize:12];
+        hint.textColor = NSColor.secondaryLabelColor;
+        hint.preferredMaxLayoutWidth = 458;
+        [stack setCustomSpacing:8 afterView:box];
+        [stack addArrangedSubview:hint];
+        [hint.widthAnchor constraintEqualToAnchor:stack.widthAnchor].active = YES;
+    }
 }
 
 @interface Settings ()
@@ -104,6 +124,7 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 @property(nonatomic, strong) NSSwitch *login;
 @property(nonatomic, strong) NSView *spotifyRow, *browserDetails;
 @property(nonatomic, strong) BrowserStatus *browser;
+@property(nonatomic, strong) NSImageView *browserIcon;
 @property(nonatomic, strong) NSTextField *browserName, *browserSummary, *instructions, *address;
 @property(nonatomic, strong) NSButton *detailsButton, *openButton;
 @property(nonatomic) BOOL readingBrowser;
@@ -136,8 +157,8 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     self.browserName = [NSTextField labelWithString:@"Checking browser…"];
     self.browserSummary = caption();
     self.detailsButton = [NSButton buttonWithTitle:@"Details" target:self action:@selector(toggleDetails:)];
-    NSView *browser = row(@"globe", NSColor.systemBlueColor, self.browserName,
-                          self.browserSummary, self.detailsButton);
+    self.browserIcon = rowIcon(@"globe", NSColor.secondaryLabelColor);
+    NSView *browser = row(self.browserIcon, self.browserName, self.browserSummary, self.detailsButton);
     self.instructions = [NSTextField wrappingLabelWithString:@""];
     self.instructions.preferredMaxLayoutWidth = 410;
     self.instructions.font = [NSFont systemFontOfSize:12];
@@ -153,7 +174,8 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     details.spacing = 10;
     self.openButton.hidden = self.address.hidden = YES;
     self.browserDetails = details;
-    section(self.stack, @"Default Browser", @[browser, details]);
+    section(self.stack, @"Default Browser", @"Recommended", @[browser, details],
+            @"With browser media keys off, tabs won’t take over. This needs no extra permissions and lets macOS choose among the other players.");
     details.hidden = YES;
 
     self.playerDetail = caption();
@@ -163,11 +185,11 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     self.player.target = self;
     self.player.action = @selector(changePlayer:);
     self.player.accessibilityLabel = @"Preferred player";
-    NSView *player = row(@"playpause.fill", NSColor.systemBlueColor, [NSTextField labelWithString:@"Preferred player"],
+    NSView *player = row(rowIcon(@"playpause.fill", NSColor.systemBlueColor), [NSTextField labelWithString:@"Preferred player"],
                          self.playerDetail, self.player);
     self.spotifyDetail = caption();
     NSButton *automation = [NSButton buttonWithTitle:@"Automation…" target:self action:@selector(openAutomation:)];
-    self.spotifyRow = row(@"music.note", NSColor.systemGreenColor, [NSTextField labelWithString:@"Spotify"], self.spotifyDetail, automation);
+    self.spotifyRow = row(rowIcon(@"music.note", NSColor.systemGreenColor), [NSTextField labelWithString:@"Spotify"], self.spotifyDetail, automation);
 
 
     self.login = [NSSwitch new];
@@ -178,23 +200,16 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
     NSStackView *startup = [NSStackView stackViewWithViews:@[self.approve, self.login]];
     [startup setHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     self.loginDetail = caption();
-    NSView *login = row(@"power", NSColor.secondaryLabelColor, [NSTextField labelWithString:@"Start at login"],
+    NSView *login = row(rowIcon(@"power", NSColor.secondaryLabelColor), [NSTextField labelWithString:@"Start at login"],
                         self.loginDetail, startup);
-    section(self.stack, @"General", @[player, self.spotifyRow, login]);
 
     self.routingDetail = caption();
     self.enable = [NSButton buttonWithTitle:@"Review…" target:delegate action:@selector(enableRouting:)];
-    NSView *routing = row(@"exclamationmark.shield", NSColor.systemOrangeColor,
-                          [NSTextField labelWithString:@"System-wide player control"], self.routingDetail, self.enable);
-    section(self.stack, @"Advanced", @[routing]);
-    NSTextField *hint = [NSTextField wrappingLabelWithString:
-        @"If browser tabs take over, try Default Browser → Details first. Changing your browser settings requires no extra permissions."];
-    hint.font = [NSFont systemFontOfSize:12];
-    hint.textColor = NSColor.secondaryLabelColor;
-    hint.preferredMaxLayoutWidth = 458;
-    [self.stack setCustomSpacing:8 afterView:self.stack.arrangedSubviews.lastObject];
-    [self.stack addArrangedSubview:hint];
-    [hint.widthAnchor constraintEqualToAnchor:self.stack.widthAnchor].active = YES;
+    NSView *routing = row(rowIcon(@"exclamationmark.shield", NSColor.systemOrangeColor),
+                          [NSTextField labelWithString:@"Control media keys directly"], self.routingDetail, self.enable);
+    section(self.stack, @"Permissive Mode", @"Optional", @[routing, player, self.spotifyRow],
+            @"In Permissive Mode, Playtime sends media keys to your preferred player when available, regardless of other apps’ media key settings.");
+    section(self.stack, @"General", nil, @[login], nil);
     return self;
 }
 
@@ -221,20 +236,36 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 }
 
 - (void)displayBrowser:(BrowserStatus *)browser {
-    if ([self.browser.url isEqual:browser.url] && [self.browser.summary isEqual:browser.summary]) return;
+    if (self.browser && self.browser.state == browser.state &&
+        (self.browser.url == browser.url || [self.browser.url isEqual:browser.url]) &&
+        [self.browser.summary isEqual:browser.summary]) return;
     self.browser = browser;
+    BOOL ready = browser.state == MediaKeysDisabled;
+    BOOL needsFix = browser.state == MediaKeysEnabled;
+    NSString *symbol = ready ? @"checkmark.circle.fill" : needsFix ? @"xmark.circle.fill" : @"globe";
+    NSString *description = ready ? @"Browser configured" : needsFix ? @"Browser setup recommended" : nil;
+    self.browserIcon.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:description];
+    self.browserIcon.contentTintColor = ready ? NSColor.systemGreenColor :
+        needsFix ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
     self.browserName.stringValue = browser.name;
     self.browserSummary.stringValue = browser.summary;
     self.instructions.stringValue = browser.instructions;
     self.address.stringValue = browser.address ?: @"";
     self.openButton.hidden = self.address.hidden = !browser.address;
     self.openButton.title = @"Copy Address & Open Browser";
+    [self updateDetailsButton];
     [self fitWindow];
 }
 
+- (void)updateDetailsButton {
+    self.detailsButton.title = !self.browserDetails.hidden ? @"Hide Details" :
+        self.browser.state == MediaKeysEnabled ? @"How to Fix" : @"Details";
+}
+
 - (void)toggleDetails:(NSButton *)sender {
+    (void)sender;
     self.browserDetails.hidden = !self.browserDetails.hidden;
-    sender.title = self.browserDetails.hidden ? @"Details" : @"Hide Details";
+    [self updateDetailsButton];
     [self fitWindow];
 }
 
@@ -294,9 +325,10 @@ static void section(NSStackView *stack, NSString *title, NSArray<NSView *> *rows
 
 - (void)updateRouting:(BOOL)active selection:(NSInteger)selection detail:(NSString *)detail
                  spotifyError:(NSString *)error {
-    self.routingDetail.stringValue = active ? @"On. Playtime can control other apps." : @"Optional. Can grant access to all your data.";
+    self.routingDetail.stringValue = active ? @"On. Playtime has broad access to apps and data."
+                                             : @"Off. Enabling this can expose all your data.";
     self.enable.title = active ? @"Manage…" : @"Review…";
-    self.enable.accessibilityLabel = active ? @"Manage media key access" : @"Review system-wide player control";
+    self.enable.accessibilityLabel = active ? @"Manage Permissive Mode access" : @"Review Permissive Mode permissions";
     [self.player selectItemAtIndex:selection];
     self.playerDetail.stringValue = detail;
     self.spotifyDetail.stringValue = error ?: @"";

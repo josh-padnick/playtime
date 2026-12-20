@@ -4,6 +4,8 @@
 #include <assert.h>
 
 @interface Settings (Testing)
+@property(nonatomic, readonly) NSImageView *browserIcon;
+@property(nonatomic, readonly) NSTextField *browserSummary;
 - (void)displayBrowser:(BrowserStatus *)browser;
 - (void)toggleDetails:(NSButton *)sender;
 - (void)openBrowser:(NSButton *)sender;
@@ -35,9 +37,9 @@ int main(void) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         TestDelegate *delegate = [TestDelegate new];
         Settings *settings = [[Settings alloc] initWithDelegate:delegate
-            players:@[@"Automatic", @"cliamp", @"Spotify", @"macOS Now Playing"]];
+            players:@[@"Use Priority Order", @"cliamp", @"Spotify", @"macOS Now Playing"]];
         NSView *content = settings.window.contentView;
-        [settings updateRouting:NO selection:1 detail:@"Saved. macOS still chooses the player."
+        [settings updateRouting:NO selection:1 detail:@"Only used when Permissive Mode is on."
                  spotifyError:nil];
         [content layoutSubtreeIfNeeded];
         CGFloat height = content.frame.size.height;
@@ -54,17 +56,30 @@ int main(void) {
         [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
                                                       state:MediaKeysDisabled]];
         NSButton *details = findControl(content, NSButton.class, @selector(toggleDetails:));
-        assert(details && [details sendAction:details.action to:details.target]);
+        assert([settings.browserIcon.contentTintColor isEqual:NSColor.systemGreenColor]);
+        assert(settings.browserIcon.image && [details.title isEqualToString:@"Details"]);
+        [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
+                                                      state:MediaKeysEnabled]];
+        assert([details.title isEqualToString:@"How to Fix"]);
+        assert(settings.browserIcon.image && [settings.browserIcon.contentTintColor isEqual:NSColor.systemRedColor]);
+        assert([details sendAction:details.action to:details.target]);
         [content layoutSubtreeIfNeeded];
         assert(content.frame.size.height > height);
         assert(findControl(content, NSButton.class, @selector(openBrowser:)));
-        [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
-                                                      state:MediaKeysEnabled]];
+        for (NSNumber *state in @[@(MediaKeysDefault), @(MediaKeysConflict), @(MediaKeysUnknown), @(MediaKeysClosed)]) {
+            [settings displayBrowser:[BrowserStatus statusForURL:url identifier:@"com.brave.Browser"
+                                                          state:state.integerValue]];
+            assert([details.title isEqualToString:@"Hide Details"]);
+            assert([settings.browserIcon.contentTintColor isEqual:NSColor.secondaryLabelColor]);
+            [content layoutSubtreeIfNeeded];
+            assert(settings.browserSummary.fittingSize.width <= settings.browserSummary.frame.size.width + 1);
+        }
         [settings displayBrowser:[BrowserStatus statusForURL:[NSURL fileURLWithPath:@"/Applications/Safari.app"]
                                                  identifier:@"com.apple.Safari" state:MediaKeysUnknown]];
         assert(!findControl(content, NSButton.class, @selector(openBrowser:)));
         assert([details sendAction:details.action to:details.target]);
 
+        assert([details.title isEqualToString:@"Details"]);
         [settings updateRouting:YES selection:0 detail:@"cliamp → Spotify → macOS Now Playing"
                  spotifyError:@"Allow Spotify in Automation…"];
         [content layoutSubtreeIfNeeded];

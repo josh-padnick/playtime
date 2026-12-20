@@ -8,22 +8,26 @@ Playtime is a little macOS menu bar app that lets you choose which player gets *
 
 ## Choose a player
 
-Click the stopwatch and select **Automatic**, **cliamp**, **Spotify**, or **macOS Now Playing**. The checkmark shows your saved preference. Choosing a player never requests permission. Until you grant system-wide control, macOS still decides which app receives the keys.
+Click the stopwatch and select **Use Priority Order**, **cliamp**, **Spotify**, or **macOS Now Playing**. The checkmark shows your saved preference. Choosing a player never requests permission. While **Permissive Mode** is off, macOS decides which app receives the keys.
 
 ## Stop browser tabs from taking over
 
-Open **Settings… → Default Browser → Details**. Playtime detects the default HTTPS browser, which may differ from the app currently playing audio. Changing the browser setting requires no extra permissions.
+We recommend starting with **Settings… → Default Browser**. Playtime checks the default HTTPS browser, which may differ from the app currently playing audio. Changing the browser setting requires no extra permissions.
+
+A green check means browser media key handling is disabled. A red X means it’s enabled. Click **How to Fix** for instructions. A gray globe means Playtime can’t confirm the setting. Click **Details** to check manually.
 
 - For supported Chromium browsers such as Brave, Chrome, and Edge, Playtime checks the running browser’s media key override while Settings is open. Click **Copy Address & Open Browser**, paste into the address bar, and press Return. Set **Hardware Media Key Handling** to **Disabled** if available, then relaunch. Choose **Default** and relaunch to undo. A missing override does not prove how the browser behaves.
 - For Firefox, search its settings for **Control media**. For Safari, close the media tab and resume playback in your music app. Playtime shows instructions when it can’t read a live value.
 
 Disabling browser handling removes all its tabs from media key control. macOS still chooses among the other apps.
 
-## Optional system-wide control
+## Permissive Mode (optional)
 
-To enforce the saved choice, go to **Settings → Advanced → System-wide player control → Review…**. The required permission can let Playtime control other apps and access all your data. You can skip it if the browser change solves the problem.
+Permissive Mode sends playback keys directly to your preferred player when it’s available, regardless of other apps’ media key settings. Skip this if adjusting the browser solves the problem. The required permission can let Playtime control other apps and read, change, or delete all your data.
 
-With access enabled, **Automatic** tries these in order on each press.
+To review the permission, go to **Settings → Permissive Mode → Review…**.
+
+With access enabled, **Use Priority Order** tries these in order on each press.
 
 1. [cliamp](https://github.com/bjarneo/cliamp) gets the key when its local control socket is available.
 2. Spotify gets the key if the desktop app is open.
@@ -44,7 +48,7 @@ open build
 
 Drag **Playtime.app** into Applications and open it. Click the stopwatch to choose a player or open Settings.
 
-For optional system-wide control, read the warning under **Advanced** before opening System Settings. Playtime reveals the running copy in Finder. Under **Privacy & Security**, add that copy to **System & App Protection Override** (called **Accessibility** on older macOS releases). If an upgrade breaks routing, remove the old entry and add the new copy. You can revoke this permission at any time.
+For direct key control, read the warning under **Permissive Mode** before opening System Settings. Playtime reveals the running copy in Finder. Under **Privacy & Security**, add that copy to **System & App Protection Override** (called **Accessibility** on older macOS releases). If an upgrade breaks routing, remove the old entry and add the new copy. You can revoke this permission at any time.
 
 - Turn on **Settings → Start at login** to launch Playtime automatically. If a login agent already starts Playtime, it can pass `--managed-login` to avoid a second login item.
 - Allow Playtime to control Spotify when macOS asks. You can review that permission under **Privacy & Security → Automation**.
