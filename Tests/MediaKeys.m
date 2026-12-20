@@ -30,7 +30,7 @@ static void checkPress(int listener, int code, NSString *expected) {
     close(fd);
 }
 
-static void checkBraveSetup(Playtime *app, NSMenu *menu) {
+static void checkBraveSetup(void) {
     assert([BraveSetup outputChangedFrom:BraveIdle to:BravePlaying]);
     assert([BraveSetup outputChangedFrom:BravePlaying to:BraveIdle]);
     for (BraveState state = BraveMissing; state <= BravePlaying; state++) {
@@ -38,15 +38,8 @@ static void checkBraveSetup(Playtime *app, NSMenu *menu) {
         assert(![BraveSetup outputChangedFrom:state to:BraveOpen]);
         assert(![BraveSetup outputChangedFrom:BraveOpen to:state]);
     }
-    [app populateMenu:menu brave:BraveMissing];
-    assert([menu indexOfItemWithTarget:app andAction:@selector(reviewBrave:)] == -1);
-    [app populateMenu:menu brave:BraveInstalled];
-    NSMenuItem *item = [menu itemWithTitle:@"Check Brave Media Keys…"];
-    assert(item.target == app && item.action == @selector(reviewBrave:));
-    assert([item.subtitle isEqualToString:@"Brave is installed"]);
-    [app populateMenu:menu brave:BraveOpen];
-    item = [menu itemWithTitle:@"Check Brave Media Keys…"];
-    assert([item.subtitle isEqualToString:@"Brave and cliamp are both open"]);
+    assert([[BraveSetup summary:BraveInstalled player:nil] isEqualToString:@"Brave is installed"]);
+    assert([[BraveSetup summary:BraveOpen player:@"cliamp"] isEqualToString:@"Brave and cliamp are both open"]);
     assert([[BraveSetup summary:BraveOpen player:nil] isEqualToString:@"Brave is running"]);
 }
 
@@ -66,10 +59,24 @@ int main(void) {
         Playtime *app = [Playtime new];
         NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
         assert(chmod(address.sun_path, 0600) == 0);
-        checkBraveSetup(app, menu);
+        checkBraveSetup();
+        [app menuNeedsUpdate:menu];
+        assert(menu.numberOfItems == 4);
+        assert([[menu itemWithTitle:@"Settings…"].keyEquivalent isEqualToString:@","]);
+        assert([menu indexOfItemWithTarget:app andAction:@selector(reviewBrave:)] == -1);
         assert([menu indexOfItemWithTarget:app andAction:@selector(settings:)] >= 0);
         assert([menu indexOfItemWithTarget:app andAction:@selector(choose:)] == -1);
-        assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOff);
+        assert(![menu itemWithTitle:@"cliamp"]);
+        [app populateMenu:menu active:YES];
+        assert(menu.numberOfItems == 7);
+        for (Mode choice = Automatic; choice <= Browser; choice++) {
+            NSMenuItem *item = [menu itemAtIndex:choice];
+            assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
+            assert((item.state == NSControlStateValueOn) == (choice == mode));
+        }
+        assert([menu itemAtIndex:4].separatorItem);
+        assert([menu itemAtIndex:5].action == @selector(settings:));
+        assert([menu itemAtIndex:6].action == @selector(terminate:));
         assert(chmod(address.sun_path, 0666) == 0);
         assert(!handled(NX_KEYTYPE_PLAY, NX_KEYDOWN << 8));
         assert(chmod(address.sun_path, 0600) == 0);
