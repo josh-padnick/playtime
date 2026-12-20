@@ -327,17 +327,19 @@ static NSImage *menuIcon(void) {
         row.tag = choice;
         row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
         row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
+        if (!active && choice == mode && choice != Browser) row.subtitle = @"macOS still chooses the player.";
         if (choice == Automatic) row.toolTip = @"Try cliamp, then Spotify, then macOS Now Playing.";
         if (closed) row.toolTip = @"Use macOS Now Playing until this player opens.";
         if (choice == Browser) row.toolTip = @"Let macOS choose the active app or browser tab.";
+        if (choice == Automatic) [menu addItem:NSMenuItem.separatorItem];
     }
     [menu addItem:NSMenuItem.separatorItem];
     NSMenuItem *settings = [menu addItemWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
     settings.target = self;
-    if (!active && mode != Browser) settings.subtitle = @"Preference saved. macOS still chooses.";
     settings.image = [NSImage imageWithSystemSymbolName:warning ? @"exclamationmark.triangle" : @"gearshape"
                                accessibilityDescription:warning ? spotifyError : nil];
     if (warning) settings.toolTip = spotifyError;
+    [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"Quit Playtime" action:@selector(terminate:) keyEquivalent:@"q"];
 }
 

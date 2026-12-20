@@ -32,17 +32,23 @@ static void checkPress(int listener, int code, NSString *expected) {
 
 static void checkMenu(Playtime *app, NSMenu *menu, BOOL active) {
     [app populateMenu:menu active:active];
-    assert(menu.numberOfItems == 8);
+    NSInteger index = 0;
+    assert([[menu itemAtIndex:index++].title isEqualToString:@"Preferred Player"]);
     for (Mode choice = Automatic; choice <= Browser; choice++) {
-        NSMenuItem *item = [menu itemAtIndex:choice + 1];
+        NSMenuItem *item = [menu itemAtIndex:index++];
         assert(item.action == @selector(choose:) && item.target == app && item.tag == choice);
         assert((item.state == NSControlStateValueOn) == (choice == mode));
+        assert((item.subtitle.length > 0) == (!active && choice == mode && mode != Browser));
+        if (choice == Automatic) assert([menu itemAtIndex:index++].separatorItem);
     }
-    assert([menu itemAtIndex:5].separatorItem);
-    NSMenuItem *settings = [menu itemAtIndex:6];
+    assert([menu itemAtIndex:index++].separatorItem);
+    NSMenuItem *settings = [menu itemAtIndex:index++];
     assert(settings.action == @selector(settings:) && [settings.keyEquivalent isEqualToString:@","]);
-    assert((settings.subtitle.length > 0) == (!active && mode != Browser));
-    assert([menu itemAtIndex:7].action == @selector(terminate:));
+    assert(!settings.subtitle.length);
+    assert([menu itemAtIndex:index++].separatorItem);
+    NSMenuItem *quit = [menu itemAtIndex:index++];
+    assert(quit.action == @selector(terminate:) && [quit.keyEquivalent isEqualToString:@"q"]);
+    assert(index == menu.numberOfItems);
     assert([menu indexOfItemWithTarget:app andAction:@selector(enableRouting:)] == -1);
 }
 
@@ -63,10 +69,10 @@ int main(void) {
         assert(chmod(address.sun_path, 0600) == 0);
         [app menuNeedsUpdate:menu];
         assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOn);
-        checkMenu(app, menu, NO);
-        checkMenu(app, menu, YES);
-        mode = Browser;
-        checkMenu(app, menu, NO);
+        for (mode = Automatic; mode <= Browser; mode++) {
+            checkMenu(app, menu, NO);
+            checkMenu(app, menu, YES);
+        }
         mode = Cliamp;
         assert(chmod(address.sun_path, 0666) == 0);
         [app menuNeedsUpdate:menu];
