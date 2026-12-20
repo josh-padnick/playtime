@@ -10,6 +10,11 @@
 #include <unistd.h>
 
 static CFMachPortRef tap;
+
+static bool listening(void) {
+    return tap && CFMachPortIsValid(tap) && CGEventTapIsEnabled(tap);
+}
+
 static struct sockaddr_un address = { .sun_family = AF_UNIX };
 
 static bool privateSocket(void) {
@@ -195,14 +200,26 @@ static NSImage *menuIcon(BOOL needsPermission) {
 @implementation Playtime
 
 - (void)installTap:(NSTimer *)timer {
-    if (!AXIsProcessTrusted()) return;
+    // An Accessibility trust result is advisory. Only an enabled event tap
+    // means the media keys can actually be intercepted.
+    if (listening()) return;
+    if (!timer || tap) {
+        self.item.button.image = menuIcon(YES);
+        self.item.button.toolTip = @"Playtime is inactive. macOS controls the media keys.";
+    }
+    if (tap) {
+        CFMachPortInvalidate(tap);
+        CFRelease(tap);
+        tap = NULL;
+    }
+    if (timer && !AXIsProcessTrusted() && !CGPreflightPostEventAccess()) return;
     tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
                            CGEventMaskBit(NX_SYSDEFINED), filter, NULL);
     if (!tap) return;
     CFRunLoopSourceRef source = CFMachPortCreateRunLoopSource(NULL, tap, 0);
     CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
     CFRelease(source);
-    [timer invalidate];
+    if (!listening()) return;
     self.item.button.image = menuIcon(NO);
     self.item.button.toolTip = @"Playtime";
 }
@@ -218,17 +235,17 @@ static NSImage *menuIcon(BOOL needsPermission) {
     if (mode < Automatic || mode > Browser) mode = Automatic;
 
     self.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    self.item.button.image = menuIcon(YES);
-    self.item.button.toolTip = @"Playtime needs Accessibility access";
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
     menu.delegate = self;
     self.item.menu = menu;
 
-    NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
-    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
-    NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:2 target:self
-                   selector:@selector(installTap:) userInfo:nil repeats:YES];
-    [timer fire];
+    [self installTap:nil];
+    if (!listening()) {
+        NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+    }
+    [NSTimer scheduledTimerWithTimeInterval:3 target:self selector:@selector(installTap:)
+                                 userInfo:nil repeats:YES];
 }
 
 - (void)choose:(NSMenuItem *)sender {
@@ -237,6 +254,10 @@ static NSImage *menuIcon(BOOL needsPermission) {
 }
 
 - (void)settings:(NSMenuItem *)sender {
+    if (!sender.tag) {
+        // An ad hoc build may share its display name with a previous install.
+        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[NSBundle.mainBundle.bundleURL]];
+    }
     NSString *section = sender.tag ? @"Privacy_Automation" : @"Privacy_Accessibility";
     NSString *url = [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:section];
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:url]];
@@ -265,8 +286,20 @@ static NSImage *menuIcon(BOOL needsPermission) {
     BOOL hasSpotify = spotifyApp().finishedLaunching;
     NSString *current = hasCliamp ? @"cliamp" : hasSpotify ? @"Spotify" : @"Browser / macOS";
     [menu addItem:[NSMenuItem sectionHeaderWithTitle:@"Playtime"]];
-    if (!tap || !AXIsProcessTrusted()) {
-        [menu addItemWithTitle:@"Enable Accessibility…" action:@selector(settings:) keyEquivalent:@""].target = self;
+    BOOL active = listening();
+    if (!active) {
+        NSMenuItem *setup = [menu addItemWithTitle:@"Enable Media Keys…" action:@selector(settings:)
+                                    keyEquivalent:@""];
+        setup.target = self;
+        setup.image = [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle"
+                                  accessibilityDescription:nil];
+        setup.subtitle = @"Inactive · macOS is handling your keys";
+        if (@available(macOS 27.3, *)) {
+            setup.toolTip = @"Add Playtime in Privacy & Security → System & App Protection Override.";
+        } else {
+            setup.toolTip = @"Add Playtime in Privacy & Security → Accessibility.";
+        }
+        [menu addItem:NSMenuItem.separatorItem];
     }
     if (spotifyError && hasSpotify) {
         NSMenuItem *error = [menu addItemWithTitle:spotifyError action:@selector(settings:) keyEquivalent:@""];
@@ -276,13 +309,17 @@ static NSImage *menuIcon(BOOL needsPermission) {
     NSArray *titles = @[@"Automatic", @"cliamp", @"Spotify", @"Browser / macOS"];
     NSArray *symbols = @[@"arrow.triangle.branch", @"terminal", @"music.note", @"globe"];
     for (Mode choice = Automatic; choice <= Browser; choice++) {
-        NSMenuItem *row = [menu addItemWithTitle:titles[choice] action:@selector(choose:) keyEquivalent:@""];
+        NSMenuItem *row = [menu addItemWithTitle:titles[choice] action:active ? @selector(choose:) : NULL keyEquivalent:@""];
         row.target = self;
         row.tag = choice;
         row.image = [NSImage imageWithSystemSymbolName:symbols[choice] accessibilityDescription:nil];
-        row.state = mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
+        row.state = active && mode == choice ? NSControlStateValueOn : NSControlStateValueOff;
         if (choice == Automatic) {
-            row.subtitle = [@"Currently " stringByAppendingString:current];
+            if (active && mode == Automatic) {
+                row.subtitle = [@"Currently " stringByAppendingString:current];
+            } else {
+                row.subtitle = @"cliamp → Spotify → Browser / macOS";
+            }
             row.toolTip = @"cliamp → Spotify → Browser / macOS";
             [menu addItem:NSMenuItem.separatorItem];
         } else if ((choice == Cliamp && !hasCliamp) || (choice == Spotify && !hasSpotify)) {

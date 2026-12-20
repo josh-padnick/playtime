@@ -29,13 +29,17 @@ make check
 open build
 ```
 
-Drag **Playtime.app** into Applications and open it. Then enable **Playtime** in **System Settings → Privacy & Security → Accessibility**. The exclamation mark in the stopwatch changes to a play button when the keys are ready.
+Drag **Playtime.app** into Applications and open it. If the stopwatch shows an exclamation mark, macOS still handles the keys.
+
+1. Click the stopwatch and choose **Enable Media Keys**. Playtime reveals the running app in Finder and opens **System Settings → Privacy & Security**.
+2. Open **System & App Protection Override** on macOS 27.3 or later, or **Accessibility** on older versions. Click **+** and add the selected copy of **Playtime.app** if it isn't listed. Review the permission before granting it. Filtering media keys is system-wide.
+3. Wait for the play button to appear inside the stopwatch. You can now choose a player. If the exclamation mark remains after an upgrade, remove the old Playtime entry and add the copy revealed by **Enable Media Keys**.
 
 - Choose **Start at Login** to launch Playtime automatically. If a login agent already starts Playtime, it can pass `--managed-login` to avoid a second login item.
 - Allow Playtime to control Spotify when macOS asks. You can review that permission under **Privacy & Security → Automation**.
 - For cliamp, use a version with the v2 control protocol and the default socket at `~/.config/cliamp/cliamp.sock`. Tested with cliamp 2.4.0.
 
-Local builds are ad hoc signed. After rebuilding, you may need to remove the previous entry in Accessibility and add the new app. To uninstall, turn off Start at Login, quit Playtime, remove its Accessibility permission, and move the app to the Trash.
+Local builds are ad hoc signed. To uninstall, turn off Start at Login, quit Playtime, remove its Accessibility permission, and move the app to the Trash.
 
 ## Development
 

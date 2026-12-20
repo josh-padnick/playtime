@@ -39,7 +39,16 @@ int main(void) {
         assert(bind(listener, (struct sockaddr *)&address, sizeof(address)) == 0);
         assert(listen(listener, 5) == 0);
         assert(!signedBySpotify(getpid()));
+        // Even with a valid socket and a saved choice, an inactive tap must
+        // never show a player as controlling the keyboard.
+        assert(!listening());
         mode = Cliamp;
+        Playtime *app = [Playtime new];
+        NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playtime"];
+        [app menuNeedsUpdate:menu];
+        assert([menu indexOfItemWithTarget:app andAction:@selector(settings:)] >= 0);
+        assert([menu indexOfItemWithTarget:app andAction:@selector(choose:)] == -1);
+        assert([menu itemWithTitle:@"cliamp"].state == NSControlStateValueOff);
         assert(chmod(address.sun_path, 0666) == 0);
         assert(!handled(NX_KEYTYPE_PLAY, NX_KEYDOWN << 8));
         assert(chmod(address.sun_path, 0600) == 0);
@@ -48,6 +57,9 @@ int main(void) {
         assert(!handled(NX_KEYTYPE_PLAY, NX_KEYDOWN << 8));
         assert(unlink("./cliamp.sock") == 0);
         assert(rename("./other.sock", "./cliamp.sock") == 0);
+        mode = Automatic;
+        checkPress(listener, NX_KEYTYPE_PLAY, @"toggle");
+        mode = Cliamp;
         checkPress(listener, NX_KEYTYPE_PLAY, @"toggle");
         checkPress(listener, NX_KEYTYPE_FAST, @"next");
         checkPress(listener, NX_KEYTYPE_REWIND, @"prev");
